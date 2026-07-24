@@ -1,0 +1,571 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    tools:context=".MainActivity">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/main_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/top_app_bar"
+            style="@style/Widget.Material3.Toolbar.Surface"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:minHeight="?attr/actionBarSize"
+            android:paddingStart="@dimen/spacing_small"
+            android:paddingEnd="@dimen/spacing_small"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:menu="@menu/menu_main"
+            app:subtitle="@string/app_subtitle"
+            app:title="@string/app_name"
+            app:titleTextAppearance="@style/TextAppearance.OmniMath.ToolbarTitle" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/function_card"
+            style="?attr/materialCardViewFilledStyle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/screen_margin"
+            android:layout_marginTop="@dimen/spacing_small"
+            android:layout_marginEnd="@dimen/screen_margin"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
+            app:cardCornerRadius="@dimen/card_corner_radius"
+            app:cardElevation="0dp"
+            app:layout_constrainedHeight="true"
+            app:layout_constraintHeight_max="250dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/top_app_bar"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/function_card_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="@dimen/spacing_medium"
+                    android:paddingTop="@dimen/spacing_small"
+                    android:paddingEnd="@dimen/spacing_medium"
+                    android:paddingBottom="@dimen/spacing_small"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/functions_list_title"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <ImageView
+                        android:id="@+id/function_card_toggle_icon"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_expand_less_24"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/function_scroll_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fadeScrollbars="false">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="@dimen/spacing_small">
+
+                        <LinearLayout
+                            android:id="@+id/function_list_container"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:animateLayoutChanges="true"/>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/add_function_button"
+                            style="@style/Widget.Material3.Button.Icon"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/spacing_small"
+                            android:layout_marginTop="@dimen/spacing_small"
+                            android:layout_marginEnd="@dimen/spacing_small"
+                            android:layout_marginBottom="@dimen/spacing_small"
+                            android:text="@string/action_add_function"
+                            app:icon="@drawable/ic_add_24"/>
+                    </LinearLayout>
+                </ScrollView>
+            </LinearLayout>
+
+        </com.google.android.material.card.MaterialCardView>
+
+        <FrameLayout
+            android:id="@+id/graph_container"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/spacing_small"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/function_card">
+
+            <com.ccs.omnimath.GraphView
+                android:id="@+id/graph_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/graph_content_description"
+                android:importantForAccessibility="yes"
+                android:keepScreenOn="false" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginTop="@dimen/spacing_small"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="@dimen/status_chip_corner_radius"
+                app:cardElevation="@dimen/status_chip_elevation">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="@dimen/spacing_medium"
+                    android:paddingTop="@dimen/spacing_extra_small"
+                    android:paddingEnd="@dimen/spacing_medium"
+                    android:paddingBottom="@dimen/spacing_extra_small"
+                    android:text="@string/cartesian_mode"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </FrameLayout>
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/calculator_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:importantForAccessibility="yes"
+        app:behavior_draggable="true"
+        app:behavior_fitToContents="true"
+        app:behavior_hideable="false"
+        app:behavior_peekHeight="@dimen/calculator_sheet_peek_height"
+        app:behavior_skipCollapsed="false"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardElevation="@dimen/bottom_sheet_elevation"
+        app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior"
+        app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.OmniMath.TopSheet">
+
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:overScrollMode="ifContentScrolls">
+
+            <LinearLayout
+                android:id="@+id/calculator_sheet_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/screen_margin"
+                android:paddingEnd="@dimen/screen_margin"
+                android:paddingBottom="@dimen/spacing_medium">
+
+                <LinearLayout
+                    android:id="@+id/sheet_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:contentDescription="@string/calculator_sheet_toggle_description"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/calculator_sheet_header_height"
+                    android:orientation="vertical"
+                    android:paddingBottom="@dimen/spacing_extra_small">
+
+                    <View
+                        android:layout_width="@dimen/bottom_sheet_handle_width"
+                        android:layout_height="@dimen/bottom_sheet_handle_height"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="@dimen/spacing_small"
+                        android:layout_marginBottom="@dimen/spacing_small"
+                        android:background="@drawable/bg_bottom_sheet_handle"
+                        android:importantForAccessibility="no" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/calculator_sheet_title"
+                                android:textAppearance="?attr/textAppearanceTitleMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/calculator_sheet_subtitle"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/angle_mode_toggle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/spacing_small"
+                            app:checkedButton="@id/btn_rad"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_deg"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minWidth="0dp"
+                                android:minHeight="0dp"
+                                android:paddingStart="8dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="4dp"
+                                android:text="@string/angle_deg"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_rad"
+                                style="?attr/materialButtonOutlinedStyle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minWidth="0dp"
+                                android:minHeight="0dp"
+                                android:paddingStart="8dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="4dp"
+                                android:text="@string/angle_rad"
+                                android:textSize="12sp" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <ImageView
+                            android:id="@+id/sheet_state_icon"
+                            android:layout_width="@dimen/min_touch_target"
+                            android:layout_height="@dimen/min_touch_target"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:padding="@dimen/spacing_medium"
+                            android:src="@drawable/ic_expand_less_24"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/calculator_input_layout"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_small"
+                    android:hint="@string/calculator_input_hint"
+                    app:endIconContentDescription="@string/action_plot_expression"
+                    app:endIconDrawable="@drawable/ic_plot_24"
+                    app:endIconMode="custom"
+                    app:helperText="@string/calculator_input_helper"
+                    app:startIconDrawable="@drawable/ic_calculate_24">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/calculator_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:autofillHints=""
+                        android:fontFamily="monospace"
+                        android:imeOptions="actionDone"
+                        android:inputType="text|textNoSuggestions"
+                        android:maxLines="2"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:textDirection="ltr"
+                        tools:ignore="Autofill" />
+
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <GridLayout
+                    android:id="@+id/calculator_keypad"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_small"
+                    android:alignmentMode="alignMargins"
+                    android:columnCount="5"
+                    android:rowCount="7"
+                    android:useDefaultMargins="false">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_sin"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="sin("
+                        android:text="@string/key_sin" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_cos"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="cos("
+                        android:text="@string/key_cos" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_tan"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="tan("
+                        android:text="@string/key_tan" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_open_parenthesis"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="("
+                        android:text="@string/key_open_parenthesis" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_close_parenthesis"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag=")"
+                        android:text="@string/key_close_parenthesis" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_ln"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="ln("
+                        android:text="@string/key_ln" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_log"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="log("
+                        android:text="@string/key_log" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_pi"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="pi"
+                        android:text="@string/key_pi" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_e"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="e"
+                        android:text="@string/key_e" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_abs"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="abs("
+                        android:text="@string/key_abs" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_7"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="7"
+                        android:text="@string/key_7" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_8"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="8"
+                        android:text="@string/key_8" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_9"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="9"
+                        android:text="@string/key_9" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_divide"
+                        style="@style/Widget.OmniMath.Key.Operator"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_divide_description"
+                        android:tag="/"
+                        android:text="@string/key_divide" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_backspace"
+                        style="@style/Widget.OmniMath.Key.Icon"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_backspace_description"
+                        app:icon="@drawable/ic_backspace_24"
+                        app:iconGravity="textStart"
+                        app:iconPadding="0dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_4"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="4"
+                        android:text="@string/key_4" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_5"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="5"
+                        android:text="@string/key_5" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_6"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="6"
+                        android:text="@string/key_6" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_multiply"
+                        style="@style/Widget.OmniMath.Key.Operator"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_multiply_description"
+                        android:tag="*"
+                        android:text="@string/key_multiply" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_clear"
+                        style="@style/Widget.OmniMath.Key.Clear"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_clear_description"
+                        android:text="@string/key_clear" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_1"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="1"
+                        android:text="@string/key_1" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_2"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="2"
+                        android:text="@string/key_2" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_3"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="3"
+                        android:text="@string/key_3" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_subtract"
+                        style="@style/Widget.OmniMath.Key.Operator"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_subtract_description"
+                        android:tag="-"
+                        android:text="@string/key_subtract" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_power"
+                        style="@style/Widget.OmniMath.Key.Operator"
+                        android:layout_columnWeight="1"
+                        android:tag="^"
+                        android:text="@string/key_power" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_0"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="0"
+                        android:text="@string/key_0" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_decimal"
+                        style="@style/Widget.OmniMath.Key"
+                        android:layout_columnWeight="1"
+                        android:tag="."
+                        android:text="@string/key_decimal" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_x"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:tag="x"
+                        android:text="@string/key_x" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_add"
+                        style="@style/Widget.OmniMath.Key.Operator"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_add_description"
+                        android:tag="+"
+                        android:text="@string/key_add" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_sqrt"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_sqrt_description"
+                        android:tag="sqrt("
+                        android:text="@string/key_sqrt" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_equals"
+                        style="@style/Widget.OmniMath.Key.Equals"
+                        android:layout_columnSpan="5"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_equals_description"
+                        android:text="@string/key_equals" />
+
+                </GridLayout>
+
+            </LinearLayout>
+
+        </androidx.core.widget.NestedScrollView>
+
+    </com.google.android.material.card.MaterialCardView>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

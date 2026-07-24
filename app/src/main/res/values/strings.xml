@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OmniMath</string>
+    <string name="app_subtitle">Offline graphing workspace</string>
+
+    <string name="functions_list_title">Functions</string>
+    <string name="function_input_hint">Functions</string>
+    <string name="function_input_helper">Separate multiple functions with semicolons</string>
+    <string name="default_expression" translatable="false">sin(x)</string>
+    <string name="function_required_error">Enter at least one function</string>
+    <string name="action_add_function">Add function</string>
+    <string name="action_plot">Plot functions</string>
+    <string name="action_plot_expression">Plot this expression</string>
+    <string name="action_reset_viewport">Reset viewport</string>
+    <string name="cartesian_mode">2D · Cartesian</string>
+    <string name="graph_content_description">Interactive graph. Drag to pan and pinch to zoom.</string>
+
+    <string name="calculator_sheet_title">Scientific keypad</string>
+    <string name="calculator_sheet_subtitle">Drag up for functions and operators</string>
+    <string name="calculator_sheet_toggle_description">Expand or collapse the scientific keypad</string>
+    <string name="calculator_sheet_collapsed">Collapsed</string>
+    <string name="calculator_sheet_expanded">Expanded</string>
+    <string name="calculator_input_hint">Expression to plot</string>
+    <string name="calculator_input_helper">Build an expression, then tap the graph icon or equals</string>
+
+    <string name="key_sin" translatable="false">sin</string>
+    <string name="key_cos" translatable="false">cos</string>
+    <string name="key_tan" translatable="false">tan</string>
+    <string name="key_open_parenthesis" translatable="false">(</string>
+    <string name="key_close_parenthesis" translatable="false">)</string>
+    <string name="key_0" translatable="false">0</string>
+    <string name="key_1" translatable="false">1</string>
+    <string name="key_2" translatable="false">2</string>
+    <string name="key_3" translatable="false">3</string>
+    <string name="key_4" translatable="false">4</string>
+    <string name="key_5" translatable="false">5</string>
+    <string name="key_6" translatable="false">6</string>
+    <string name="key_7" translatable="false">7</string>
+    <string name="key_8" translatable="false">8</string>
+    <string name="key_9" translatable="false">9</string>
+    <string name="key_decimal" translatable="false">.</string>
+    <string name="key_x" translatable="false">x</string>
+    <string name="key_divide" translatable="false">÷</string>
+    <string name="key_multiply" translatable="false">×</string>
+    <string name="key_subtract" translatable="false">−</string>
+    <string name="key_add" translatable="false">+</string>
+    <string name="key_power" translatable="false">^</string>
+    <string name="key_sqrt" translatable="false">√</string>
+    <string name="key_clear">C</string>
+    <string name="key_equals" translatable="false">=</string>
+    <string name="key_divide_description">Divide</string>
+    <string name="key_multiply_description">Multiply</string>
+    <string name="key_subtract_description">Subtract</string>
+    <string name="key_add_description">Add</string>
+    <string name="key_sqrt_description">Square root</string>
+    <string name="key_backspace_description">Delete previous character</string>
+    <string name="key_clear_description">Clear expression</string>
+    <string name="key_equals_description">Plot expression</string>
+
+    <string name="key_ln" translatable="false">ln</string>
+    <string name="key_log" translatable="false">log</string>
+    <string name="key_pi" translatable="false">π</string>
+    <string name="key_e" translatable="false">e</string>
+    <string name="key_abs" translatable="false">|x|</string>
+    <string name="angle_deg">Deg</string>
+    <string name="angle_rad">Rad</string>
+</resources>

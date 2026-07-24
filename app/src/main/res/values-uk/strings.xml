@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OmniMath</string>
+    <string name="app_subtitle">Офлайн-калькулятор графіків</string>
+
+    <string name="functions_list_title">Функції</string>
+    <string name="function_input_hint">Функції</string>
+    <string name="function_input_helper">Розділяйте кілька функцій крапкою з комою</string>
+    <string name="function_required_error">Введіть принаймні одну функцію</string>
+    <string name="action_add_function">Додати функцію</string>
+    <string name="action_plot">Побудувати графіки</string>
+    <string name="action_plot_expression">Побудувати цей вираз</string>
+    <string name="action_reset_viewport">Скинути вигляд</string>
+    <string name="cartesian_mode">2D · Декартова система</string>
+    <string name="graph_content_description">Інтерактивний графік. Проведіть для переміщення та зведіть пальці для масштабування.</string>
+
+    <string name="calculator_sheet_title">Наукова клавіатура</string>
+    <string name="calculator_sheet_subtitle">Потягніть вгору для функцій та операторів</string>
+    <string name="calculator_sheet_toggle_description">Розгорнути або згорнути наукову клавіатуру</string>
+    <string name="calculator_sheet_collapsed">Згорнуто</string>
+    <string name="calculator_sheet_expanded">Розгорнуто</string>
+    <string name="calculator_input_hint">Вираз для графіка</string>
+    <string name="calculator_input_helper">Складіть вираз, потім натисніть на іконку графіка або дорівнює</string>
+
+    <string name="key_clear">C</string>
+    <string name="key_divide_description">Розділити</string>
+    <string name="key_multiply_description">Помножити</string>
+    <string name="key_subtract_description">Відняти</string>
+    <string name="key_add_description">Додати</string>
+    <string name="key_sqrt_description">Квадратний корінь</string>
+    <string name="key_backspace_description">Видалити попередній символ</string>
+    <string name="key_clear_description">Очистити вираз</string>
+    <string name="key_equals_description">Обчислити / Побудувати вираз</string>
+
+    <string name="angle_deg">Град</string>
+    <string name="angle_rad">Рад</string>
+</resources>

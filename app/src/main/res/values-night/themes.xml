@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Base.Theme.OmniMath" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/omni_primary</item>
+        <item name="colorOnPrimary">@color/omni_on_primary</item>
+        <item name="colorPrimaryContainer">@color/omni_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/omni_on_primary_container</item>
+        <item name="colorSecondary">@color/omni_secondary</item>
+        <item name="colorOnSecondary">@color/omni_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/omni_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/omni_on_secondary_container</item>
+        <item name="colorTertiary">@color/omni_tertiary</item>
+        <item name="colorOnTertiary">@color/omni_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/omni_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/omni_on_tertiary_container</item>
+        <item name="colorError">@color/omni_error</item>
+        <item name="colorOnError">@color/omni_on_error</item>
+        <item name="colorErrorContainer">@color/omni_error_container</item>
+        <item name="colorOnErrorContainer">@color/omni_on_error_container</item>
+        <item name="android:colorBackground">@color/omni_background</item>
+        <item name="colorOnBackground">@color/omni_on_background</item>
+        <item name="colorSurface">@color/omni_surface</item>
+        <item name="colorOnSurface">@color/omni_on_surface</item>
+        <item name="colorSurfaceVariant">@color/omni_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/omni_on_surface_variant</item>
+        <item name="colorOutline">@color/omni_outline</item>
+        <item name="colorOutlineVariant">@color/omni_outline_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/omni_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/omni_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/omni_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/omni_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/omni_surface_container_highest</item>
+        <item name="colorPrimaryInverse">@color/omni_inverse_primary</item>
+        <item name="colorSurfaceInverse">@color/omni_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/omni_inverse_on_surface</item>
+        <item name="android:windowBackground">@color/omni_surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
+</resources>
