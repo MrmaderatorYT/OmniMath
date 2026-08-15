@@ -4,15 +4,36 @@
     <string name="app_subtitle">Офлайн-калькулятор графіків</string>
 
     <string name="functions_list_title">Функції</string>
+    <string name="analysis_points_switch">Точки аналізу</string>
     <string name="function_input_hint">Функції</string>
-    <string name="function_input_helper">Розділяйте кілька функцій крапкою з комою</string>
     <string name="function_required_error">Введіть принаймні одну функцію</string>
     <string name="action_add_function">Додати функцію</string>
+    <string name="action_toggle_visibility">Перемкнути видимість функції</string>
+    <string name="action_remove_function">Видалити функцію</string>
     <string name="action_plot">Побудувати графіки</string>
     <string name="action_plot_expression">Побудувати цей вираз</string>
     <string name="action_reset_viewport">Скинути вигляд</string>
-    <string name="cartesian_mode">2D · Декартова система</string>
+    <string name="action_export_png">Експортувати PNG</string>
+    <string name="action_scan_equation">Сканувати рівняння</string>
+    <string name="mode_graph">Графік</string>
+    <string name="mode_table">Таблиця</string>
+    <string name="mode_3d">3D</string>
+    <string name="table_x">X</string>
+    <string name="table_empty">Немає доступних значень</string>
+    <string name="table_step_half">Крок 0,5</string>
+    <string name="table_step_one">Крок 1</string>
+    <string name="export_title">Експорт графіка</string>
+    <string name="export_save">Зберегти PNG</string>
+    <string name="export_zoom">Масштаб: %1$d%%</string>
+    <string name="export_grid">Клітинки</string>
+    <string name="export_axes">Осі</string>
+    <string name="export_labels">Позначки</string>
+    <string name="export_points">Точки</string>
+    <string name="export_success">PNG експортовано у 300 DPI</string>
+    <string name="export_failed">Не вдалося експортувати зображення</string>
+    <string name="scanner_offline_hint">Офлайн-сканер готовий до підключення камери ML Kit або Tesseract.</string>
     <string name="graph_content_description">Інтерактивний графік. Проведіть для переміщення та зведіть пальці для масштабування.</string>
+    <string name="direct_manipulation_hint">Вгору/вниз — зміщення · ліворуч/праворуч — масштаб x</string>
 
     <string name="calculator_sheet_title">Наукова клавіатура</string>
     <string name="calculator_sheet_subtitle">Потягніть вгору для функцій та операторів</string>
@@ -20,7 +41,7 @@
     <string name="calculator_sheet_collapsed">Згорнуто</string>
     <string name="calculator_sheet_expanded">Розгорнуто</string>
     <string name="calculator_input_hint">Вираз для графіка</string>
-    <string name="calculator_input_helper">Складіть вираз, потім натисніть на іконку графіка або дорівнює</string>
+    <string name="calculator_input_helper">Графік оновлюється автоматично під час введення</string>
 
     <string name="key_clear">C</string>
     <string name="key_divide_description">Розділити</string>

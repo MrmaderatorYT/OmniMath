@@ -77,10 +77,21 @@
                         android:textAppearance="?attr/textAppearanceTitleMedium"
                         android:textColor="?attr/colorOnSurface" />
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/analysis_switch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:checked="true"
+                        android:text="@string/analysis_points_switch"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
                     <ImageView
                         android:id="@+id/function_card_toggle_icon"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_expand_less_24"
                         app:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -139,28 +150,124 @@
                 android:importantForAccessibility="yes"
                 android:keepScreenOn="false" />
 
-            <com.google.android.material.card.MaterialCardView
+            <com.ccs.omnimath.SurfaceGraphView
+                android:id="@+id/surface_graph_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <HorizontalScrollView
+                android:id="@+id/table_scroll_horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?attr/colorSurface"
+                android:fillViewport="true"
+                android:visibility="gone">
+
+                <ScrollView
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:fillViewport="true">
+
+                    <TableLayout
+                        android:id="@+id/value_table"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="@dimen/screen_margin"
+                        android:paddingTop="124dp"
+                        android:paddingEnd="@dimen/screen_margin"
+                        android:paddingBottom="@dimen/spacing_medium"
+                        android:stretchColumns="*" />
+                </ScrollView>
+            </HorizontalScrollView>
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/view_mode_toggle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="top|start"
-                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_gravity="top|center_horizontal"
                 android:layout_marginTop="@dimen/spacing_small"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                app:cardCornerRadius="@dimen/status_chip_corner_radius"
-                app:cardElevation="@dimen/status_chip_elevation">
+                app:checkedButton="@id/mode_graph"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
-                <TextView
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mode_graph"
+                    style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingStart="@dimen/spacing_medium"
-                    android:paddingTop="@dimen/spacing_extra_small"
-                    android:paddingEnd="@dimen/spacing_medium"
-                    android:paddingBottom="@dimen/spacing_extra_small"
-                    android:text="@string/cartesian_mode"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:text="@string/mode_graph" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mode_table"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mode_table" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mode_3d"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mode_3d" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/table_step_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="64dp"
+                android:visibility="gone"
+                app:checkedButton="@id/table_step_half"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/table_step_half"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/table_step_half" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/table_step_one"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/table_step_one" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/parameter_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginEnd="88dp"
+                android:layout_marginBottom="@dimen/spacing_medium"
+                android:visibility="gone"
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardCornerRadius="@dimen/card_corner_radius"
+                app:cardElevation="2dp">
+
+                <LinearLayout
+                    android:id="@+id/parameter_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/spacing_medium" />
             </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/scanner_fab"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="@dimen/fab_margin"
+                android:contentDescription="@string/action_scan_equation"
+                app:srcCompat="@drawable/ic_camera_24" />
 
         </FrameLayout>
 

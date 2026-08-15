@@ -2,8 +2,13 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/action_export"
+        android:icon="@drawable/ic_download_24"
+        android:title="@string/action_export_png"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/action_reset_viewport"
         android:icon="@drawable/ic_center_focus_24"
         android:title="@string/action_reset_viewport"
-        app:showAsAction="always" />
+        app:showAsAction="ifRoom" />
 </menu>

@@ -41,7 +41,7 @@
         android:layout_height="48dp"
         android:layout_marginEnd="4dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Toggle visibility"
+        android:contentDescription="@string/action_toggle_visibility"
         android:src="@drawable/ic_visibility_24"
         app:tint="?attr/colorOnSurfaceVariant" />
 
@@ -51,7 +51,7 @@
         android:layout_height="48dp"
         android:layout_marginEnd="@dimen/spacing_small"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Remove function"
+        android:contentDescription="@string/action_remove_function"
         android:src="@drawable/ic_close_24"
         app:tint="?attr/colorOnSurfaceVariant" />
 

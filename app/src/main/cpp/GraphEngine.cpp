@@ -9,6 +9,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -189,6 +190,8 @@ enum class OpCode : std::uint8_t {
     Constant,
     X,
     Y,
+    T,
+    Parameter,
     Add,
     Subtract,
     Multiply,
@@ -248,6 +251,7 @@ struct Instruction {
     double immediate = 0.0;
     FunctionId function = FunctionId::Sin;
     std::uint8_t arity = 0;
+    std::uint8_t parameterIndex = 0;
 };
 
 struct Program {
@@ -255,6 +259,8 @@ struct Program {
     std::size_t maxStack = 0;
     bool usesX = false;
     bool usesY = false;
+    bool usesT = false;
+    std::uint32_t variableMask = 0;
 
     void finalize() {
         std::ptrdiff_t stackDepth = 0;
@@ -264,6 +270,8 @@ struct Program {
                 case OpCode::Constant:
                 case OpCode::X:
                 case OpCode::Y:
+                case OpCode::T:
+                case OpCode::Parameter:
                     ++stackDepth;
                     break;
                 case OpCode::Add:
@@ -398,6 +406,12 @@ private:
         program_.instructions.back().arity = function.arity;
     }
 
+    void emitParameter(std::uint8_t index) {
+        emit(OpCode::Parameter);
+        program_.instructions.back().parameterIndex = index;
+        program_.variableMask |= (1u << index);
+    }
+
     void parseAdditive() {
         parseMultiplicative();
         while (current_.type == TokenType::Plus || current_.type == TokenType::Minus) {
@@ -515,6 +529,11 @@ private:
             program_.usesY = true;
             return;
         }
+        if (name == "t" || name == "theta") {
+            emit(OpCode::T);
+            program_.usesT = true;
+            return;
+        }
         if (name == "pi") {
             emitConstant(kPi);
             return;
@@ -529,6 +548,13 @@ private:
         }
         if (name == "phi") {
             emitConstant(kPhi);
+            return;
+        }
+
+        // Single-letter symbols become zero-allocation parameter slots. x, y, t and e are
+        // reserved above; the remaining letters are exposed to Java as sliders.
+        if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') {
+            emitParameter(static_cast<std::uint8_t>(name[0] - 'a'));
             return;
         }
 
@@ -657,12 +683,16 @@ double callFunction(FunctionId function, const double *arguments, bool useDegree
     return kNaN;
 }
 
+using ParameterValues = std::array<double, 26>;
+
 class Evaluator final {
 public:
-    explicit Evaluator(const Program &program, bool useDegrees)
-            : program_(program), stack_(program.maxStack), useDegrees_(useDegrees) {}
+    explicit Evaluator(const Program &program, bool useDegrees,
+                       const ParameterValues &parameters)
+            : program_(program), stack_(program.maxStack), useDegrees_(useDegrees),
+              parameters_(parameters) {}
 
-    double evaluate(double x, double y) noexcept {
+    double evaluate(double x, double y, double t = 0.0) noexcept {
         std::size_t stackPointer = 0;
         for (const Instruction &instruction : program_.instructions) {
             switch (instruction.opcode) {
@@ -674,6 +704,12 @@ public:
                     break;
                 case OpCode::Y:
                     stack_[stackPointer++] = y;
+                    break;
+                case OpCode::T:
+                    stack_[stackPointer++] = t;
+                    break;
+                case OpCode::Parameter:
+                    stack_[stackPointer++] = parameters_[instruction.parameterIndex];
                     break;
                 case OpCode::Add:
                     stack_[stackPointer - 2] += stack_[stackPointer - 1];
@@ -722,37 +758,152 @@ private:
     const Program &program_;
     std::vector<double> stack_;
     bool useDegrees_;
+    const ParameterValues &parameters_;
 };
 
-enum class ExpressionKind : std::uint8_t { Explicit, Implicit };
+enum class ExpressionKind : std::uint8_t {
+    Explicit = 0,
+    Implicit = 1,
+    InequalityAbove = 2,
+    InequalityBelow = 3,
+    Polar = 4,
+    Parametric = 5,
+    Surface = 6,
+    InequalityImplicit = 7,
+};
 
 struct CompiledExpression {
     ExpressionKind kind;
     Program program;
+    Program secondProgram;
+    std::uint32_t variableMask = 0;
 };
 
+std::string trim(const std::string &value) {
+    const std::size_t first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return {};
+    const std::size_t last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+std::size_t topLevelComma(const std::string &source) {
+    int depth = 0;
+    for (std::size_t index = 0; index < source.size(); ++index) {
+        if (source[index] == '(') ++depth;
+        else if (source[index] == ')') --depth;
+        else if (source[index] == ',' && depth == 1) return index;
+    }
+    return std::string::npos;
+}
+
+CompiledExpression makeCompiled(ExpressionKind kind, Program program,
+                                Program second = Program{}) {
+    const std::uint32_t mask = program.variableMask | second.variableMask;
+    return CompiledExpression{kind, std::move(program), std::move(second), mask};
+}
+
 std::shared_ptr<const CompiledExpression> compileExpression(const std::string &source) {
-    const std::size_t equals = source.find('=');
-    if (equals != std::string::npos && source.find('=', equals + 1) != std::string::npos) {
-        throw ParseError(source.find('=', equals + 1),
+    const std::string cleanSource = trim(source);
+    if (cleanSource.size() >= 5 && cleanSource.front() == '(' && cleanSource.back() == ')') {
+        const std::size_t comma = topLevelComma(cleanSource);
+        if (comma != std::string::npos) {
+            Program xProgram = Parser(cleanSource.substr(1, comma - 1), 1).parse();
+            Program yProgram = Parser(cleanSource.substr(
+                    comma + 1, cleanSource.size() - comma - 2), comma + 1).parse();
+            return std::make_shared<CompiledExpression>(makeCompiled(
+                    ExpressionKind::Parametric, std::move(xProgram), std::move(yProgram)));
+        }
+    }
+
+    // Inequalities are compiled to the same bytecode as equations. Common y>f(x) forms keep
+    // one-dimensional sampling; general relations use a filled marching grid.
+    std::size_t relation = std::string::npos;
+    bool greater = false;
+    std::size_t relationLength = 1;
+    for (std::size_t index = 0; index < cleanSource.size(); ++index) {
+        if (cleanSource[index] == '<' || cleanSource[index] == '>') {
+            relation = index;
+            greater = cleanSource[index] == '>';
+            if (index + 1 < cleanSource.size() && cleanSource[index + 1] == '=') {
+                relationLength = 2;
+            }
+            break;
+        }
+    }
+    if (relation != std::string::npos) {
+        if (relation == 0 || relation + relationLength >= cleanSource.size()) {
+            throw ParseError(relation, "Both sides of an inequality must contain an expression");
+        }
+        Program left = Parser(cleanSource.substr(0, relation)).parse();
+        Program right = Parser(cleanSource.substr(relation + relationLength),
+                               relation + relationLength).parse();
+        const auto isOnlyY = [](const Program &program) {
+            return program.instructions.size() == 1 &&
+                   program.instructions.front().opcode == OpCode::Y;
+        };
+        if (isOnlyY(left) && !right.usesY) {
+            return std::make_shared<CompiledExpression>(makeCompiled(
+                    greater ? ExpressionKind::InequalityAbove
+                            : ExpressionKind::InequalityBelow,
+                    std::move(right)));
+        }
+        if (isOnlyY(right) && !left.usesY) {
+            return std::make_shared<CompiledExpression>(makeCompiled(
+                    greater ? ExpressionKind::InequalityBelow
+                            : ExpressionKind::InequalityAbove,
+                    std::move(left)));
+        }
+        // Normalize the relation so values >= 0 are always inside the shaded region.
+        Program positive = greater ? std::move(left) : std::move(right);
+        Program negative = greater ? std::move(right) : std::move(left);
+        positive.instructions.insert(positive.instructions.end(),
+                                     negative.instructions.begin(), negative.instructions.end());
+        Instruction subtract;
+        subtract.opcode = OpCode::Subtract;
+        positive.instructions.push_back(subtract);
+        positive.usesX = positive.usesX || negative.usesX;
+        positive.usesY = positive.usesY || negative.usesY;
+        positive.usesT = positive.usesT || negative.usesT;
+        positive.variableMask |= negative.variableMask;
+        positive.finalize();
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::InequalityImplicit, std::move(positive)));
+    }
+
+    const std::size_t equals = cleanSource.find('=');
+    if (equals != std::string::npos && cleanSource.find('=', equals + 1) != std::string::npos) {
+        throw ParseError(cleanSource.find('=', equals + 1),
                          "Only one equality is supported per expression");
     }
 
     if (equals == std::string::npos) {
-        Program program = Parser(source).parse();
+        Program program = Parser(cleanSource).parse();
         if (program.usesY) {
             throw ParseError(0, "Variable y requires an equation such as y=f(x)");
         }
-        return std::make_shared<CompiledExpression>(CompiledExpression{
-                ExpressionKind::Explicit, std::move(program)});
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::Explicit, std::move(program)));
     }
 
-    if (equals == 0 || equals + 1 == source.size()) {
+    if (equals == 0 || equals + 1 == cleanSource.size()) {
         throw ParseError(equals, "Both sides of an equality must contain an expression");
     }
 
-    Program left = Parser(source.substr(0, equals)).parse();
-    Program right = Parser(source.substr(equals + 1), equals + 1).parse();
+    const std::string leftText = trim(cleanSource.substr(0, equals));
+    const std::string rightText = trim(cleanSource.substr(equals + 1));
+    if (leftText == "r") {
+        Program radial = Parser(rightText, equals + 1).parse();
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::Polar, std::move(radial)));
+    }
+    if (leftText == "z") {
+        Program surface = Parser(rightText, equals + 1).parse();
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::Surface, std::move(surface)));
+    }
+
+    Program left = Parser(leftText).parse();
+    Program right = Parser(rightText, equals + 1).parse();
 
     const auto isOnlyY = [](const Program &program) {
         return program.instructions.size() == 1 &&
@@ -761,12 +912,12 @@ std::shared_ptr<const CompiledExpression> compileExpression(const std::string &s
     // Keep the overwhelmingly common y=f(x) form on the one-dimensional fast
     // path. All other equalities are true two-dimensional implicit contours.
     if (isOnlyY(left) && !right.usesY) {
-        return std::make_shared<CompiledExpression>(CompiledExpression{
-                ExpressionKind::Explicit, std::move(right)});
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::Explicit, std::move(right)));
     }
     if (isOnlyY(right) && !left.usesY) {
-        return std::make_shared<CompiledExpression>(CompiledExpression{
-                ExpressionKind::Explicit, std::move(left)});
+        return std::make_shared<CompiledExpression>(makeCompiled(
+                ExpressionKind::Explicit, std::move(left)));
     }
 
     if (left.instructions.size() + right.instructions.size() + 1 > kMaxInstructions) {
@@ -779,9 +930,11 @@ std::shared_ptr<const CompiledExpression> compileExpression(const std::string &s
     left.instructions.push_back(subtract);
     left.usesX = left.usesX || right.usesX;
     left.usesY = left.usesY || right.usesY;
+    left.usesT = left.usesT || right.usesT;
+    left.variableMask |= right.variableMask;
     left.finalize();
-    return std::make_shared<CompiledExpression>(CompiledExpression{
-            ExpressionKind::Implicit, std::move(left)});
+    return std::make_shared<CompiledExpression>(makeCompiled(
+            ExpressionKind::Implicit, std::move(left)));
 }
 
 struct Viewport {
@@ -856,8 +1009,9 @@ void throwIfCancelled(const std::atomic<std::uint64_t> &cancellationEpoch,
 std::vector<float> sampleExplicit(
         const Program &program, const Viewport &viewport, int resolution,
         const std::atomic<std::uint64_t> &cancellationEpoch,
-        std::uint64_t expectedEpoch, bool useDegrees) {
-    Evaluator evaluator(program, useDegrees);
+        std::uint64_t expectedEpoch, bool useDegrees,
+        const ParameterValues &parameters) {
+    Evaluator evaluator(program, useDegrees, parameters);
     std::vector<float> output;
     output.reserve(static_cast<std::size_t>(resolution) * 2 + 16);
 
@@ -1000,7 +1154,8 @@ void appendSegment(std::vector<float> &output, const EdgeHit &first,
 std::vector<float> sampleImplicit(const Program &program, const Viewport &viewport,
                                   int requestedResolution,
                                   const std::atomic<std::uint64_t> &cancellationEpoch,
-                                  std::uint64_t expectedEpoch, bool useDegrees) {
+                                  std::uint64_t expectedEpoch, bool useDegrees,
+                                  const ParameterValues &parameters) {
     // Java requests roughly 1.5 samples per screen pixel. That density is ideal
     // for y=f(x), but would be quadratic here. Downscale marching squares while
     // preserving approximately square graph-space cells. GraphView maintains
@@ -1019,7 +1174,7 @@ std::vector<float> sampleImplicit(const Program &program, const Viewport &viewpo
     const double xStep = viewport.xSpan / static_cast<double>(columns);
     const double yStep = viewport.ySpan / static_cast<double>(rows);
 
-    Evaluator evaluator(program, useDegrees);
+    Evaluator evaluator(program, useDegrees, parameters);
     std::vector<double> bottom(static_cast<std::size_t>(columns) + 1);
     std::vector<double> top(static_cast<std::size_t>(columns) + 1);
     for (int column = 0; column <= columns; ++column) {
@@ -1132,17 +1287,154 @@ std::vector<float> sampleImplicit(const Program &program, const Viewport &viewpo
     return output;
 }
 
+std::vector<float> sampleParametric(
+        const Program &xProgram, const Program &yProgram, int resolution,
+        const std::atomic<std::uint64_t> &cancellationEpoch,
+        std::uint64_t expectedEpoch, bool useDegrees,
+        const ParameterValues &parameters) {
+    Evaluator xEvaluator(xProgram, useDegrees, parameters);
+    Evaluator yEvaluator(yProgram, useDegrees, parameters);
+    const int samples = std::max(kMinResolution, std::min(resolution, 16'384));
+    const double end = useDegrees ? 360.0 : kTau;
+    std::vector<float> output;
+    output.reserve(static_cast<std::size_t>(samples) * 2 + 8);
+    bool separated = true;
+    for (int index = 0; index < samples; ++index) {
+        if ((index & 63) == 0) throwIfCancelled(cancellationEpoch, expectedEpoch);
+        const double t = end * static_cast<double>(index) /
+                         static_cast<double>(samples - 1);
+        const double x = xEvaluator.evaluate(0.0, 0.0, t);
+        const double y = yEvaluator.evaluate(0.0, 0.0, t);
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            separated = true;
+            continue;
+        }
+        if (separated && !output.empty()) appendSeparator(output);
+        appendPoint(output, x, y);
+        separated = false;
+    }
+    return output;
+}
+
+std::vector<float> samplePolar(
+        const Program &program, int resolution,
+        const std::atomic<std::uint64_t> &cancellationEpoch,
+        std::uint64_t expectedEpoch, bool useDegrees,
+        const ParameterValues &parameters) {
+    Evaluator evaluator(program, useDegrees, parameters);
+    const int samples = std::max(kMinResolution, std::min(resolution, 16'384));
+    const double end = useDegrees ? 360.0 : kTau;
+    const double toRadians = useDegrees ? kPi / 180.0 : 1.0;
+    std::vector<float> output;
+    output.reserve(static_cast<std::size_t>(samples) * 2 + 8);
+    bool separated = true;
+    for (int index = 0; index < samples; ++index) {
+        if ((index & 63) == 0) throwIfCancelled(cancellationEpoch, expectedEpoch);
+        const double theta = end * static_cast<double>(index) /
+                             static_cast<double>(samples - 1);
+        const double radius = evaluator.evaluate(0.0, 0.0, theta);
+        const double angle = theta * toRadians;
+        const double x = radius * std::cos(angle);
+        const double y = radius * std::sin(angle);
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            separated = true;
+            continue;
+        }
+        if (separated && !output.empty()) appendSeparator(output);
+        appendPoint(output, x, y);
+        separated = false;
+    }
+    return output;
+}
+
+std::vector<float> sampleInequalityImplicit(
+        const Program &program, const Viewport &viewport, int requestedResolution,
+        const std::atomic<std::uint64_t> &cancellationEpoch,
+        std::uint64_t expectedEpoch, bool useDegrees,
+        const ParameterValues &parameters) {
+    const int columns = std::max(24, std::min(requestedResolution / 3, 192));
+    const int rows = std::max(24, std::min(
+            static_cast<int>(std::llround(columns * viewport.ySpan / viewport.xSpan)), 256));
+    const double xStep = viewport.xSpan / columns;
+    const double yStep = viewport.ySpan / rows;
+    Evaluator evaluator(program, useDegrees, parameters);
+    std::vector<float> output;
+    output.reserve(static_cast<std::size_t>(columns) *
+                   static_cast<std::size_t>(rows) * 6u);
+    for (int row = 0; row < rows; ++row) {
+        throwIfCancelled(cancellationEpoch, expectedEpoch);
+        const double y0 = viewport.yMin + row * yStep;
+        const double y1 = row + 1 == rows ? viewport.yMax : y0 + yStep;
+        for (int column = 0; column < columns; ++column) {
+            const double x0 = viewport.xMin + column * xStep;
+            const double x1 = column + 1 == columns ? viewport.xMax : x0 + xStep;
+            const double value = evaluator.evaluate((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+            if (!std::isfinite(value) || value < 0.0) continue;
+            if (!output.empty()) appendSeparator(output);
+            appendPoint(output, x0, y0);
+            appendPoint(output, x1, y0);
+            appendPoint(output, x1, y1);
+            appendPoint(output, x0, y1);
+            appendPoint(output, x0, y0);
+        }
+    }
+    return output;
+}
+
 std::vector<float> generatePoints(const CompiledExpression &expression,
                                   const Viewport &viewport, int resolution,
                                   const std::atomic<std::uint64_t> &cancellationEpoch,
-                                  std::uint64_t expectedEpoch, bool useDegrees) {
+                                  std::uint64_t expectedEpoch, bool useDegrees,
+                                  const ParameterValues &parameters) {
     throwIfCancelled(cancellationEpoch, expectedEpoch);
-    if (expression.kind == ExpressionKind::Explicit) {
+    if (expression.kind == ExpressionKind::Explicit ||
+        expression.kind == ExpressionKind::InequalityAbove ||
+        expression.kind == ExpressionKind::InequalityBelow) {
         return sampleExplicit(expression.program, viewport, resolution,
-                              cancellationEpoch, expectedEpoch, useDegrees);
+                              cancellationEpoch, expectedEpoch, useDegrees, parameters);
+    }
+    if (expression.kind == ExpressionKind::Polar) {
+        return samplePolar(expression.program, resolution, cancellationEpoch,
+                           expectedEpoch, useDegrees, parameters);
+    }
+    if (expression.kind == ExpressionKind::Parametric) {
+        return sampleParametric(expression.program, expression.secondProgram, resolution,
+                                cancellationEpoch, expectedEpoch, useDegrees, parameters);
+    }
+    if (expression.kind == ExpressionKind::InequalityImplicit) {
+        return sampleInequalityImplicit(expression.program, viewport, resolution,
+                                        cancellationEpoch, expectedEpoch, useDegrees, parameters);
+    }
+    if (expression.kind == ExpressionKind::Surface) {
+        return {};
     }
     return sampleImplicit(expression.program, viewport, resolution,
-                          cancellationEpoch, expectedEpoch, useDegrees);
+                          cancellationEpoch, expectedEpoch, useDegrees, parameters);
+}
+
+std::vector<float> generateSurface(const CompiledExpression &expression,
+                                   const Viewport &viewport, int requestedResolution,
+                                   bool useDegrees, const ParameterValues &parameters) {
+    if (expression.kind != ExpressionKind::Surface) {
+        throw ArgumentError("Only z=f(x,y) expressions can be rendered in 3D");
+    }
+    const int resolution = std::max(12, std::min(requestedResolution, 128));
+    Evaluator evaluator(expression.program, useDegrees, parameters);
+    std::vector<float> output;
+    output.reserve(static_cast<std::size_t>(resolution) *
+                   static_cast<std::size_t>(resolution) * 3u);
+    for (int row = 0; row < resolution; ++row) {
+        const double y = viewport.yMin + viewport.ySpan * row / (resolution - 1.0);
+        for (int column = 0; column < resolution; ++column) {
+            const double x = viewport.xMin + viewport.xSpan * column / (resolution - 1.0);
+            double z = evaluator.evaluate(x, y);
+            if (!std::isfinite(z)) z = kNaN;
+            output.push_back(static_cast<float>(x));
+            output.push_back(static_cast<float>(y));
+            output.push_back(static_cast<float>(z));
+        }
+    }
+    return output;
 }
 
 struct HandleState {
@@ -1239,6 +1531,10 @@ bool normalizeJavaExpression(JNIEnv *environment, jstring expression,
                 case 0x03a4:
                     normalized.append("tau");
                     break;
+                case 0x03b8:
+                case 0x0398:
+                    normalized.append("theta");
+                    break;
                 case 0x03c6:
                 case 0x03a6:
                 case 0x03d5:
@@ -1246,6 +1542,12 @@ bool normalizeJavaExpression(JNIEnv *environment, jstring expression,
                     break;
                 case 0x221a:
                     normalized.append("sqrt ");
+                    break;
+                case 0x2264:
+                    normalized.append("<=");
+                    break;
+                case 0x2265:
+                    normalized.append(">=");
                     break;
                 case 0x00b2:
                     normalized.append("^2");
@@ -1338,6 +1640,34 @@ std::string parseErrorMessage(const ParseError &error) {
     return message.str();
 }
 
+ParameterValues readParameters(JNIEnv *environment, jdoubleArray javaValues) {
+    ParameterValues values{};
+    values.fill(1.0);
+    if (javaValues == nullptr) return values;
+    const jsize count = std::min<jsize>(26, environment->GetArrayLength(javaValues));
+    if (count > 0) {
+        environment->GetDoubleArrayRegion(javaValues, 0, count, values.data());
+        if (environment->ExceptionCheck()) {
+            throw StateError("Unable to read graph parameter values");
+        }
+    }
+    return values;
+}
+
+jfloatArray makeFloatArray(JNIEnv *environment, const std::vector<float> &values) {
+    if (values.size() > static_cast<std::size_t>(std::numeric_limits<jsize>::max())) {
+        throw ComplexityError("Generated coordinate array is too large for Java");
+    }
+    jfloatArray result = environment->NewFloatArray(static_cast<jsize>(values.size()));
+    if (result == nullptr) return nullptr;
+    if (!values.empty()) {
+        environment->SetFloatArrayRegion(result, 0, static_cast<jsize>(values.size()),
+                                         values.data());
+        if (environment->ExceptionCheck()) return nullptr;
+    }
+    return result;
+}
+
 }  // namespace
 }  // namespace omnimath
 
@@ -1386,7 +1716,8 @@ extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_ccs_omnimath_MathEngine_nativeGeneratePoints(
         JNIEnv *environment, jclass /* clazz */, jlong handle,
         jlong expectedCancellationEpoch,
-        jdouble xMin, jdouble xMax, jdouble yMin, jdouble yMax, jint resolution, jboolean useDegrees) {
+        jdouble xMin, jdouble xMax, jdouble yMin, jdouble yMax, jint resolution,
+        jdoubleArray javaParameters, jboolean useDegrees) {
     const std::shared_ptr<HandleState> state = findHandle(handle);
     if (state == nullptr) {
         const std::string message = "Expression handle is invalid or has been destroyed";
@@ -1397,6 +1728,7 @@ Java_com_ccs_omnimath_MathEngine_nativeGeneratePoints(
 
     try {
         const Viewport viewport = validateViewport(xMin, xMax, yMin, yMax, resolution);
+        const ParameterValues parameters = readParameters(environment, javaParameters);
         const auto expectedEpoch = static_cast<std::uint64_t>(expectedCancellationEpoch);
         std::vector<float> points = generatePoints(
                 *state->compiled,
@@ -1404,19 +1736,10 @@ Java_com_ccs_omnimath_MathEngine_nativeGeneratePoints(
                 resolution,
                 state->cancellationEpoch,
                 expectedEpoch,
-                useDegrees != JNI_FALSE);
-        if (points.size() > static_cast<std::size_t>(std::numeric_limits<jsize>::max())) {
-            throw ComplexityError("Generated coordinate array is too large for Java");
-        }
-        jfloatArray result = environment->NewFloatArray(static_cast<jsize>(points.size()));
-        if (result == nullptr) {
-            return nullptr;  // NewFloatArray already raised OutOfMemoryError.
-        }
-        if (!points.empty()) {
-            environment->SetFloatArrayRegion(result, 0, static_cast<jsize>(points.size()),
-                                             points.data());
-            if (environment->ExceptionCheck()) return nullptr;
-        }
+                useDegrees != JNI_FALSE,
+                parameters);
+        jfloatArray result = makeFloatArray(environment, points);
+        if (result == nullptr) return nullptr;
         setLastError(state, "");
         return result;
     } catch (const CancellationError &error) {
@@ -1441,6 +1764,74 @@ Java_com_ccs_omnimath_MathEngine_nativeGeneratePoints(
         throwJava(environment, "java/lang/RuntimeException", message);
     }
     return nullptr;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeGetExpressionKind(
+        JNIEnv *environment, jclass /* clazz */, jlong handle) {
+    const std::shared_ptr<HandleState> state = findHandle(handle);
+    if (state == nullptr) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return -1;
+    }
+    return static_cast<jint>(state->compiled->kind);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeGetVariableMask(
+        JNIEnv *environment, jclass /* clazz */, jlong handle) {
+    const std::shared_ptr<HandleState> state = findHandle(handle);
+    if (state == nullptr) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return 0;
+    }
+    return static_cast<jint>(state->compiled->variableMask);
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeEvaluate(
+        JNIEnv *environment, jclass /* clazz */, jlong handle,
+        jdouble x, jdouble y, jdouble t, jdoubleArray javaParameters,
+        jboolean useDegrees, jint component) {
+    const std::shared_ptr<HandleState> state = findHandle(handle);
+    if (state == nullptr) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return kNaN;
+    }
+    try {
+        const ParameterValues parameters = readParameters(environment, javaParameters);
+        const Program &program = component == 1 &&
+                                 state->compiled->kind == ExpressionKind::Parametric
+                                 ? state->compiled->secondProgram
+                                 : state->compiled->program;
+        Evaluator evaluator(program, useDegrees != JNI_FALSE, parameters);
+        return evaluator.evaluate(x, y, t);
+    } catch (const std::exception &error) {
+        throwJava(environment, "java/lang/IllegalStateException", error.what());
+        return kNaN;
+    }
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeGenerateSurface(
+        JNIEnv *environment, jclass /* clazz */, jlong handle,
+        jdouble xMin, jdouble xMax, jdouble yMin, jdouble yMax, jint resolution,
+        jdoubleArray javaParameters, jboolean useDegrees) {
+    const std::shared_ptr<HandleState> state = findHandle(handle);
+    if (state == nullptr) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return nullptr;
+    }
+    try {
+        const Viewport viewport = validateViewport(xMin, xMax, yMin, yMax, resolution);
+        const ParameterValues parameters = readParameters(environment, javaParameters);
+        return makeFloatArray(environment, generateSurface(
+                *state->compiled, viewport, resolution, useDegrees != JNI_FALSE, parameters));
+    } catch (const std::exception &error) {
+        setLastError(state, error.what());
+        throwJava(environment, "java/lang/IllegalStateException", error.what());
+        return nullptr;
+    }
 }
 
 extern "C" JNIEXPORT jlong JNICALL

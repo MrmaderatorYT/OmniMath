@@ -4,16 +4,37 @@
     <string name="app_subtitle">Offline graphing workspace</string>
 
     <string name="functions_list_title">Functions</string>
+    <string name="analysis_points_switch">Analysis points</string>
     <string name="function_input_hint">Functions</string>
-    <string name="function_input_helper">Separate multiple functions with semicolons</string>
     <string name="default_expression" translatable="false">sin(x)</string>
     <string name="function_required_error">Enter at least one function</string>
     <string name="action_add_function">Add function</string>
+    <string name="action_toggle_visibility">Toggle function visibility</string>
+    <string name="action_remove_function">Remove function</string>
     <string name="action_plot">Plot functions</string>
     <string name="action_plot_expression">Plot this expression</string>
     <string name="action_reset_viewport">Reset viewport</string>
-    <string name="cartesian_mode">2D · Cartesian</string>
+    <string name="action_export_png">Export PNG</string>
+    <string name="action_scan_equation">Scan equation</string>
+    <string name="mode_graph">Graph</string>
+    <string name="mode_table">Table</string>
+    <string name="mode_3d">3D</string>
+    <string name="table_x">X</string>
+    <string name="table_empty">No values available</string>
+    <string name="table_step_half">Step 0.5</string>
+    <string name="table_step_one">Step 1</string>
+    <string name="export_title">Export graph</string>
+    <string name="export_save">Save PNG</string>
+    <string name="export_zoom">Zoom: %1$d%%</string>
+    <string name="export_grid">Grid</string>
+    <string name="export_axes">Axes</string>
+    <string name="export_labels">Labels</string>
+    <string name="export_points">Points</string>
+    <string name="export_success">PNG exported at 300 DPI</string>
+    <string name="export_failed">Could not export the image</string>
+    <string name="scanner_offline_hint">Offline scanner is ready for the ML Kit or Tesseract camera pipeline.</string>
     <string name="graph_content_description">Interactive graph. Drag to pan and pinch to zoom.</string>
+    <string name="direct_manipulation_hint">Drag up/down to shift · left/right to scale x</string>
 
     <string name="calculator_sheet_title">Scientific keypad</string>
     <string name="calculator_sheet_subtitle">Drag up for functions and operators</string>
@@ -21,7 +42,7 @@
     <string name="calculator_sheet_collapsed">Collapsed</string>
     <string name="calculator_sheet_expanded">Expanded</string>
     <string name="calculator_input_hint">Expression to plot</string>
-    <string name="calculator_input_helper">Build an expression, then tap the graph icon or equals</string>
+    <string name="calculator_input_helper">The graph updates automatically as you type</string>
 
     <string name="key_sin" translatable="false">sin</string>
     <string name="key_cos" translatable="false">cos</string>

@@ -14,6 +14,14 @@ public final class MathEngine {
 
     private static final int MIN_RESOLUTION = 2;
     private static final int MAX_RESOLUTION = 65_536;
+    public static final int KIND_EXPLICIT = 0;
+    public static final int KIND_IMPLICIT = 1;
+    public static final int KIND_INEQUALITY_ABOVE = 2;
+    public static final int KIND_INEQUALITY_BELOW = 3;
+    public static final int KIND_POLAR = 4;
+    public static final int KIND_PARAMETRIC = 5;
+    public static final int KIND_SURFACE = 6;
+    public static final int KIND_INEQUALITY_IMPLICIT = 7;
 
     static {
         System.loadLibrary("graph_engine");
@@ -61,6 +69,8 @@ public final class MathEngine {
     public static final class CompiledExpression implements AutoCloseable {
 
         private final String source;
+        private final int kind;
+        private final int variableMask;
         private final Object handleLock = new Object();
         private long nativeHandle;
         private long deferredDestroyHandle;
@@ -70,11 +80,22 @@ public final class MathEngine {
         private CompiledExpression(@NonNull String source, long nativeHandle) {
             this.source = source;
             this.nativeHandle = nativeHandle;
+            this.kind = nativeGetExpressionKind(nativeHandle);
+            this.variableMask = nativeGetVariableMask(nativeHandle);
         }
 
         @NonNull
         public String getSource() {
             return source;
+        }
+
+        public int getKind() {
+            return kind;
+        }
+
+        /** Bit {@code 0..25} corresponds to parameter {@code a..z}. */
+        public int getVariableMask() {
+            return variableMask;
         }
 
         public boolean isClosed() {
@@ -100,7 +121,8 @@ public final class MathEngine {
                 expectedCancellationEpoch = cancellationEpoch;
             }
             return generatePointsAtEpoch(
-                    xMin, xMax, yMin, yMax, resolution, expectedCancellationEpoch, useDegrees);
+                    xMin, xMax, yMin, yMax, resolution, expectedCancellationEpoch,
+                    null, useDegrees);
         }
 
         @NonNull
@@ -111,6 +133,7 @@ public final class MathEngine {
                 double yMax,
                 int resolution,
                 long expectedCancellationEpoch,
+                @Nullable double[] parameters,
                 boolean useDegrees) {
             if (resolution < MIN_RESOLUTION || resolution > MAX_RESOLUTION) {
                 throw new IllegalArgumentException(
@@ -131,6 +154,7 @@ public final class MathEngine {
                         yMin,
                         yMax,
                         resolution,
+                        parameters,
                         useDegrees);
                 if (points == null) {
                     String error = nativeGetLastError(handle);
@@ -140,6 +164,48 @@ public final class MathEngine {
                                     : error);
                 }
                 return points;
+            } finally {
+                releaseNativeCall();
+            }
+        }
+
+        @NonNull
+        public float[] generateSurface(
+                double xMin,
+                double xMax,
+                double yMin,
+                double yMax,
+                int resolution,
+                @Nullable double[] parameters,
+                boolean useDegrees) {
+            if (resolution < MIN_RESOLUTION || resolution > 128) {
+                throw new IllegalArgumentException("3D resolution must be between 2 and 128");
+            }
+            long handle;
+            synchronized (handleLock) {
+                handle = requireOpenHandleLocked();
+                ++activeCalls;
+            }
+            try {
+                float[] points = nativeGenerateSurface(
+                        handle, xMin, xMax, yMin, yMax, resolution, parameters, useDegrees);
+                if (points == null) throw new IllegalStateException("Native 3D sampler returned no data");
+                return points;
+            } finally {
+                releaseNativeCall();
+            }
+        }
+
+        public double evaluate(
+                double x, double y, double t, @Nullable double[] parameters,
+                boolean useDegrees, int component) {
+            long handle;
+            synchronized (handleLock) {
+                handle = requireOpenHandleLocked();
+                ++activeCalls;
+            }
+            try {
+                return nativeEvaluate(handle, x, y, t, parameters, useDegrees, component);
             } finally {
                 releaseNativeCall();
             }
@@ -228,7 +294,20 @@ public final class MathEngine {
             double yMin,
             double yMax,
             int resolution,
+            double[] parameters,
             boolean useDegrees);
+
+    private static native int nativeGetExpressionKind(long handle);
+
+    private static native int nativeGetVariableMask(long handle);
+
+    private static native double nativeEvaluate(
+            long handle, double x, double y, double t, double[] parameters,
+            boolean useDegrees, int component);
+
+    private static native float[] nativeGenerateSurface(
+            long handle, double xMin, double xMax, double yMin, double yMax,
+            int resolution, double[] parameters, boolean useDegrees);
 
     private static native long nativeCancelExpression(long handle);
 
