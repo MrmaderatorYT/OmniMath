@@ -119,6 +119,42 @@ public final class GraphView extends View {
     private float directManipulationStartY;
     private double directManipulationXScale = 1.0;
     private double directManipulationYOffset;
+    private boolean traceEnabled;
+    private int tracePlotIndex = -1;
+    private volatile long traceSerial;
+    private double traceX = Double.NaN, traceY = Double.NaN, traceSlope = Double.NaN;
+    @Nullable private OnTraceListener traceListener;
+    private float[] integralPoints = new float[0];
+    private final Path integralPath = new Path();
+    private double tangentX = Double.NaN, tangentY, tangentSlope;
+
+    public interface OnTraceListener {
+        void onTrace(double x, double y, double derivative);
+    }
+
+    public void setOnTraceListener(@Nullable OnTraceListener listener) { traceListener = listener; }
+
+    public void setTraceEnabled(boolean enabled) {
+        traceEnabled = enabled;
+        tracePlotIndex = -1;
+        traceX = Double.NaN;
+        ++traceSerial;
+        invalidate();
+    }
+
+    public void setCalculusOverlay(double x, double y, double slope, @NonNull float[] area) {
+        tangentX = x;
+        tangentY = y;
+        tangentSlope = slope;
+        integralPoints = area.clone();
+        invalidate();
+    }
+
+    public void clearCalculusOverlay() {
+        tangentX = Double.NaN;
+        integralPoints = new float[0];
+        invalidate();
+    }
 
     public GraphView(@NonNull Context context) {
         this(context, null);
@@ -284,6 +320,7 @@ public final class GraphView extends View {
         canvas.clipRect(0, 0, getWidth(), getHeight());
         drawGridAndAxes(canvas);
         drawCachedGraphs(canvas);
+        drawStudyOverlay(canvas);
         canvas.restore();
         showGrid = oldGrid;
         showAxes = oldAxes;
@@ -335,6 +372,9 @@ public final class GraphView extends View {
         }
 
         plots = normalized;
+        ++traceSerial;
+        traceX = Double.NaN;
+        clearCalculusOverlay();
         ++expressionRevision;
         ++samplingSerial;
         compiledExpressionRevision = -1L;
@@ -477,7 +517,70 @@ public final class GraphView extends View {
         canvas.clipRect(0, 0, getWidth(), getHeight());
         drawGridAndAxes(canvas);
         drawCachedGraphs(canvas);
+        drawStudyOverlay(canvas);
         canvas.restore();
+    }
+
+    private void drawStudyOverlay(Canvas canvas) {
+        if (integralPoints.length >= 4) {
+            Path area = integralPath;
+            area.rewind();
+            boolean open = false;
+            float lastX = 0;
+            for (int i = 0; i + 1 < integralPoints.length; i += 2) {
+                float x = integralPoints[i], y = integralPoints[i + 1];
+                if (!Float.isFinite(x) || !Float.isFinite(y)) {
+                    if (open) { area.lineTo(lastX, mapY(0)); area.close(); open = false; }
+                    continue;
+                }
+                if (!open) { area.moveTo(mapX(x), mapY(0)); open = true; }
+                area.lineTo(mapX(x), mapY(y));
+                lastX = mapX(x);
+            }
+            if (open) { area.lineTo(lastX, mapY(0)); area.close(); }
+            fillPaint.setColor((graphPalette[0] & 0xFFFFFF) | 0x45000000);
+            canvas.drawPath(area, fillPaint);
+        }
+        if (Double.isFinite(tangentX) && Double.isFinite(tangentSlope)) {
+            graphPaint.setColor(graphPalette[1]);
+            canvas.drawLine(mapX(viewport.xMin), mapY(tangentY + tangentSlope * (viewport.xMin-tangentX)),
+                    mapX(viewport.xMax), mapY(tangentY + tangentSlope * (viewport.xMax-tangentX)), graphPaint);
+            if(showAnalysisPoints) canvas.drawCircle(mapX(tangentX), mapY(tangentY), 5*density, markerPaint);
+        }
+        if (traceEnabled && showAnalysisPoints && Double.isFinite(traceX) && Double.isFinite(traceY)) {
+            canvas.drawCircle(mapX(traceX), mapY(traceY), 6*density, markerPaint);
+            String label = String.format(Locale.US, "x=%.5g  y=%.5g  f′=%.5g", traceX, traceY, traceSlope);
+            labelPaint.setTextAlign(Paint.Align.LEFT);
+            if(showLabels) canvas.drawText(label, 12*density, getHeight()-16*density, labelPaint);
+        }
+    }
+
+    private void requestTrace(float touchX, float touchY, boolean select) {
+        if (compiledExpressionRevision != expressionRevision) return;
+        if (select) {
+            RenderedPlot selected = findManipulatablePlot(touchX, touchY);
+            tracePlotIndex = selected == null ? -1 : selected.plotIndex;
+        }
+        if (tracePlotIndex < 0 || tracePlotIndex >= plots.size()) return;
+        PlotDef definition = plots.get(tracePlotIndex);
+        WorkerQueue queue = workerQueue;
+        if (queue == null) return;
+        double x = viewport.xMin + touchX * viewport.xSpan() / Math.max(1, getWidth());
+        long serial = ++traceSerial;
+        boolean degrees = useDegrees;
+        queue.executor.execute(() -> {
+            if (serial != traceSerial) return;
+            try (MathEngine.CompiledExpression expression = MathEngine.compile(definition.expression)) {
+                double y = expression.evaluate(x, 0, 0, definition.parameters, degrees, 0);
+                double slope = expression.derivative(x, definition.parameters, degrees);
+                mainHandler.post(() -> {
+                    if (serial != traceSerial || !traceEnabled) return;
+                    traceX = x; traceY = y; traceSlope = slope;
+                    if (traceListener != null) traceListener.onTrace(x, y, slope);
+                    invalidate();
+                });
+            } catch (RuntimeException ignored) { /* A live edit may invalidate the trace. */ }
+        });
     }
 
     private void drawGridAndAxes(Canvas canvas) {
@@ -642,6 +745,19 @@ public final class GraphView extends View {
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(@NonNull MotionEvent event) {
+        if (traceEnabled && event.getPointerCount() == 1 && !scaleGestureDetector.isInProgress()) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                requestTrace(event.getX(), event.getY(), action == MotionEvent.ACTION_DOWN);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                performClick();
+                return true;
+            }
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
                 && directManipulationActive) {
             finishDirectManipulation();
@@ -1096,7 +1212,7 @@ public final class GraphView extends View {
                                 plotDef.expression,
                                 plotDef.color,
                                 plotDef.parameters,
-                                MathEngine.compile(plotDef.expression)));
+                                MathEngine.compile(plotDef.expression), index));
                     } catch (RuntimeException exception) {
                         if (firstError == null) {
                             firstError = describeError(plotDef.expression, exception);
@@ -1195,7 +1311,7 @@ public final class GraphView extends View {
                     PathPair paths = buildPaths(points, request, kind);
                     rendered.add(new RenderedPlot(
                             paths.stroke, paths.fill, plot.color, kind, points,
-                            plotIndex, plot.source));
+                            plot.sourceIndex, plot.source));
                 } catch (RuntimeException exception) {
                     if (isCancellation(exception)) {
                         break;
@@ -1645,14 +1761,16 @@ public final class GraphView extends View {
         final int color;
         final double[] parameters;
         final MathEngine.CompiledExpression expression;
+        final int sourceIndex;
 
         CompiledPlot(
                 String source, int color, double[] parameters,
-                MathEngine.CompiledExpression expression) {
+                MathEngine.CompiledExpression expression, int sourceIndex) {
             this.source = source;
             this.color = color;
             this.parameters = parameters.clone();
             this.expression = expression;
+            this.sourceIndex = sourceIndex;
         }
     }
 

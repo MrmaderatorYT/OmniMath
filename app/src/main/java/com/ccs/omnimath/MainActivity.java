@@ -19,6 +19,14 @@ import android.widget.HorizontalScrollView;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
+import android.widget.ScrollView;
+import android.text.InputType;
+import android.os.SystemClock;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
 
@@ -146,6 +154,59 @@ public final class MainActivity extends AppCompatActivity {
     @Nullable private FunctionRow directManipulationRow;
     @Nullable private String directManipulationSource;
     private Bitmap pendingExport;
+    private ProjectStore projectStore;
+    private ScannerController scannerController;
+    private boolean traceEnabled;
+    private double tableFrom = -10, tableTo = 10;
+    private String customTableX = "";
+    private final double[] animationPosition = new double[26];
+    private final double[] animationMin = new double[26], animationMax = new double[26],
+            animationStep = new double[26], animationSpeed = new double[26];
+    private final boolean[] animationLoop = new boolean[26], animationRunning = new boolean[26];
+    private final Slider[] parameterSliders = new Slider[26];
+    private final MaterialButton[] animationButtons = new MaterialButton[26];
+    private long lastAnimationTime;
+    private final Handler animationHandler = new Handler(Looper.getMainLooper());
+    private final Runnable animationTick = new Runnable() {
+        @Override public void run() {
+            long now = SystemClock.uptimeMillis();
+            double elapsed = Math.min(0.25, (now-lastAnimationTime)/1000.0);
+            lastAnimationTime = now;
+            boolean active = false;
+            for (int i=0;i<26;i++) {
+                if (!animationRunning[i] || (displayedParameterMask & (1<<i)) == 0) continue;
+                active = true;
+                double next = animationPosition[i] + animationSpeed[i]*elapsed;
+                if (next > animationMax[i]) {
+                    if (animationLoop[i]) next = animationMin[i] + (next-animationMin[i]) % (animationMax[i]-animationMin[i]);
+                    else { next = animationMax[i]; animationRunning[i] = false;
+                        if (animationButtons[i] != null) animationButtons[i].setText("▶"); }
+                }
+                animationPosition[i] = next;
+                double quantized=Math.max(animationMin[i],Math.min(animationMax[i],animationMin[i]
+                        + Math.round((next-animationMin[i])/animationStep[i])*animationStep[i]));
+                parameterValues[i] = quantized;
+                if (parameterSliders[i] != null) parameterSliders[i].setValue((float) quantized);
+            }
+            if (active) { plotFunctions(false); animationHandler.postDelayed(this, 80); }
+        }
+    };
+    private String pendingTextExport;
+    private final ActivityResultLauncher<String> projectExportLauncher = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("application/json"), this::writeTextExport);
+    private final ActivityResultLauncher<String> csvExportLauncher = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("text/csv"), this::writeTextExport);
+    private final ActivityResultLauncher<String[]> projectImportLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) return;
+                tableWorker.execute(() -> {
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input == null) throw new java.io.IOException("Cannot read project");
+                        JSONObject project = ProjectStore.read(input);
+                        runOnUiThread(() -> restoreProject(project));
+                    } catch (Exception error) { runOnUiThread(() -> showMessage(error.getMessage())); }
+                });
+            });
     private final ActivityResultLauncher<String> exportLauncher = registerForActivityResult(
             new ActivityResultContracts.CreateDocument("image/png"), this::writeExportImage);
 
@@ -155,6 +216,19 @@ public final class MainActivity extends AppCompatActivity {
                 androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         super.onCreate(savedInstanceState);
         Arrays.fill(parameterValues, 1.0);
+        Arrays.fill(animationMin, -10); Arrays.fill(animationMax, 10);
+        Arrays.fill(animationStep, 0.1); Arrays.fill(animationSpeed, 1);
+        Arrays.fill(animationLoop, true);
+        projectStore = new ProjectStore(this);
+        scannerController = new ScannerController(this, sources -> {
+            for (String source : sources) {
+                if (functionRows.size() >= 12) break;
+                if (functionRows.size() == 1 && textOf(functionRows.get(0).input).trim().isEmpty())
+                    functionRows.get(0).input.setText(source);
+                else addFunctionInput(source, true, false);
+            }
+            plotFunctions(false);
+        });
 
         // Material You colors are generated entirely on-device. The static color resources remain
         // the accessible fallback on Android 11 and lower.
@@ -171,6 +245,7 @@ public final class MainActivity extends AppCompatActivity {
         configureKeypad();
 
         if (savedInstanceState != null) {
+            pendingTextExport=savedInstanceState.getString("pending_text_export");
             double[] savedParameters = savedInstanceState.getDoubleArray(STATE_PARAMETERS);
             if (savedParameters != null && savedParameters.length == parameterValues.length) {
                 System.arraycopy(savedParameters, 0, parameterValues, 0, parameterValues.length);
@@ -215,6 +290,14 @@ public final class MainActivity extends AppCompatActivity {
         graphView.setAnalysisEnabled(analysisEnabled);
         tableStepToggle.check(tableStep == 1.0 ? R.id.table_step_one : R.id.table_step_half);
         viewModeToggle.check(activeMode);
+        if (savedInstanceState != null && savedInstanceState.containsKey("project_snapshot")) {
+            try { restoreProject(new JSONObject(savedInstanceState.getString("project_snapshot"))); }
+            catch (Exception error) { showMessage(error.getMessage()); }
+        }
+        if (savedInstanceState == null) {
+            try { restoreProject(projectStore.load("_autosave")); }
+            catch (Exception ignored) { /* First launch has no autosave. */ }
+        }
         findViewById(R.id.main).requestFocus();
     }
 
@@ -311,8 +394,26 @@ public final class MainActivity extends AppCompatActivity {
     private void configureTopAppBar() {
         MaterialToolbar topAppBar = findViewById(R.id.top_app_bar);
         topAppBar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_projects) { showProjects(); return true; }
+            if (id == R.id.action_project_import) { projectImportLauncher.launch(new String[]{"application/json", "text/plain"}); return true; }
+            if (id == R.id.action_project_export) {
+                pendingTextExport = snapshotProject().toString();
+                projectExportLauncher.launch("OmniMath-project.json"); return true;
+            }
+            if (id == R.id.action_trace) {
+                traceEnabled = !traceEnabled; item.setChecked(traceEnabled);
+                graphView.setTraceEnabled(traceEnabled);
+                viewModeToggle.check(R.id.mode_graph); return true;
+            }
+            if (id == R.id.action_study) { showStudyTools(); return true; }
+            if (id == R.id.action_clear_study) { graphView.clearCalculusOverlay(); return true; }
+            if (id == R.id.action_table_settings) { showTableSettings(); return true; }
+            if (id == R.id.action_csv) { exportCsv(); return true; }
+            if (id == R.id.action_3d_settings) { showSurfaceSettings(); return true; }
             if (item.getItemId() == R.id.action_reset_viewport) {
                 graphView.resetViewport();
+                surfaceGraphView.resetCamera();
                 return true;
             }
             if (item.getItemId() == R.id.action_export) {
@@ -397,8 +498,7 @@ public final class MainActivity extends AppCompatActivity {
             if (activeMode == R.id.mode_table) populateValueTable();
         });
 
-        findViewById(R.id.scanner_fab).setOnClickListener(view -> Snackbar.make(
-                view, R.string.scanner_offline_hint, Snackbar.LENGTH_LONG).show());
+        findViewById(R.id.scanner_fab).setOnClickListener(view -> scannerController.open());
     }
 
     private void configureExpressionInputs() {
@@ -425,6 +525,7 @@ public final class MainActivity extends AppCompatActivity {
         });
 
         addFunctionButton.setOnClickListener(v -> {
+            if (functionRows.size() >= 12) { showMessage("Maximum 12 functions"); return; }
             addFunctionInput("", true, true);
             functionScrollView.postDelayed(() -> functionScrollView.fullScroll(View.FOCUS_DOWN), 100);
         });
@@ -762,6 +863,8 @@ public final class MainActivity extends AppCompatActivity {
             firstLayout.setError(getString(R.string.function_required_error));
             graphView.clearPlots();
             updateParameterControls();
+            update3dSurfaces();
+            if (activeMode == R.id.mode_table) populateValueTable();
             return;
         }
 
@@ -797,6 +900,12 @@ public final class MainActivity extends AppCompatActivity {
     static String transformExplicitExpression(
             @NonNull String source, double xScale, double yOffset) {
         String trimmed = source.trim();
+        String restriction = "";
+        int domainStart = trimmed.indexOf('{');
+        if (domainStart >= 0) {
+            restriction = " " + trimmed.substring(domainStart).trim();
+            trimmed = trimmed.substring(0, domainStart).trim();
+        }
         Matcher left = LEFT_EXPLICIT_PATTERN.matcher(trimmed);
         Matcher right = RIGHT_EXPLICIT_PATTERN.matcher(trimmed);
         String expression;
@@ -824,7 +933,7 @@ public final class MainActivity extends AppCompatActivity {
             String offset = formatDirectValue(Math.abs(yOffset));
             expression += yOffset >= 0.0 ? "+" + offset : "-" + offset;
         }
-        return includeYEquals ? "y=" + expression : expression;
+        return (includeYEquals ? "y=" + expression : expression) + restriction;
     }
 
     @NonNull
@@ -855,6 +964,8 @@ public final class MainActivity extends AppCompatActivity {
         }
         if (mask == displayedParameterMask) return;
         displayedParameterMask = mask;
+        Arrays.fill(parameterSliders, null);
+        Arrays.fill(animationButtons, null);
         parameterContainer.removeAllViews();
         parameterCard.setVisibility(mask == 0 ? View.GONE : View.VISIBLE);
         for (int index = 0; index < 26; ++index) {
@@ -875,9 +986,10 @@ public final class MainActivity extends AppCompatActivity {
         row.addView(name, new LinearLayout.LayoutParams(dp(32), dp(48)));
 
         Slider slider = new Slider(this);
-        slider.setValueFrom(-10f);
-        slider.setValueTo(10f);
-        slider.setStepSize(0.1f);
+        slider.setValueFrom((float) animationMin[parameterIndex]);
+        slider.setValueTo((float) animationMax[parameterIndex]);
+        slider.setStepSize(0f);
+        parameterSliders[parameterIndex] = slider;
         slider.setValue((float) parameterValues[parameterIndex]);
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
         row.addView(slider, sliderParams);
@@ -888,10 +1000,31 @@ public final class MainActivity extends AppCompatActivity {
         row.addView(value, new LinearLayout.LayoutParams(dp(52), dp(48)));
 
         slider.addOnChangeListener((control, newValue, fromUser) -> {
-            parameterValues[parameterIndex] = newValue;
-            value.setText(String.format(Locale.US, "%.1f", newValue));
-            if (fromUser) plotFunctions(false);
+            double actual = fromUser ? Math.max(animationMin[parameterIndex], Math.min(animationMax[parameterIndex],
+                    animationMin[parameterIndex] + Math.round((newValue-animationMin[parameterIndex])/animationStep[parameterIndex])*animationStep[parameterIndex])) : newValue;
+            parameterValues[parameterIndex] = actual;
+            value.setText(String.format(Locale.US, "%.4g", actual));
+            if (fromUser) {
+                animationRunning[parameterIndex]=false;
+                if(animationButtons[parameterIndex]!=null)animationButtons[parameterIndex].setText("▶");
+                plotFunctions(false);
+            }
         });
+        MaterialButton play = new MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle);
+        animationButtons[parameterIndex]=play;
+        play.setText(animationRunning[parameterIndex]?"Ⅱ":"▶"); play.setContentDescription(getString(R.string.animate_settings));
+        row.addView(play, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        play.setOnClickListener(v -> {
+            animationRunning[parameterIndex] = !animationRunning[parameterIndex];
+            play.setText(animationRunning[parameterIndex] ? "Ⅱ" : "▶");
+            if (animationRunning[parameterIndex]) {
+                animationPosition[parameterIndex]=parameterValues[parameterIndex];
+                animationHandler.removeCallbacks(animationTick);
+                lastAnimationTime=SystemClock.uptimeMillis(); animationHandler.post(animationTick);
+            }
+        });
+        name.setOnClickListener(v -> showAnimationSettings(parameterIndex));
+        play.setOnLongClickListener(v -> { showAnimationSettings(parameterIndex); return true; });
         parameterContainer.addView(row);
     }
 
@@ -921,9 +1054,11 @@ public final class MainActivity extends AppCompatActivity {
         }
         double[] parameters = parameterValues.clone();
         boolean degrees = useDegrees;
-        double step = tableStep;
+        final double[] xs;
+        try { xs = tableXs(tableFrom, tableTo, tableStep, customTableX); }
+        catch (IllegalArgumentException error) { showMessage(error.getMessage()); return; }
         tableWorker.execute(() -> {
-            TableData data = buildTableData(expressions, parameters, degrees, step);
+            TableData data = buildTableData(expressions, parameters, degrees, xs);
             runOnUiThread(() -> {
                 if (revision == tableRevision && !isFinishing()) showTableData(data);
             });
@@ -932,7 +1067,7 @@ public final class MainActivity extends AppCompatActivity {
 
     @NonNull
     private static TableData buildTableData(
-            List<String> expressions, double[] parameters, boolean useDegrees, double step) {
+            List<String> expressions, double[] parameters, boolean useDegrees, double[] xs) {
         List<MathEngine.CompiledExpression> compiled = new ArrayList<>();
         List<String> headers = new ArrayList<>();
         List<Integer> components = new ArrayList<>();
@@ -960,7 +1095,7 @@ public final class MainActivity extends AppCompatActivity {
                 }
             }
             List<String[]> rows = new ArrayList<>();
-            for (double x = -10.0; x <= 10.000001; x += step) {
+            for (double x : xs) {
                 String[] row = new String[headers.size() + 1];
                 row[0] = formatTableNumber(x);
                 for (int column = 0; column < compiled.size(); ++column) {
@@ -1114,7 +1249,7 @@ public final class MainActivity extends AppCompatActivity {
             int size, float zoom, boolean grid, boolean axes, boolean labels,
             boolean points) {
         if (activeMode == R.id.mode_3d) {
-            return surfaceGraphView.createExportBitmap(size, zoom);
+            return surfaceGraphView.createExportBitmap(size, zoom, grid, axes, labels);
         }
         return graphView.createExportBitmap(size, zoom, grid, axes, labels, points);
     }
@@ -1183,6 +1318,8 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putString("project_snapshot", snapshotProject().toString());
+        outState.putString("pending_text_export", pendingTextExport);
         List<String> exprs = new ArrayList<>();
         List<String> visibilities = new ArrayList<>();
         for (FunctionRow row : functionRows) {
@@ -1204,6 +1341,8 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        animationHandler.removeCallbacksAndMessages(null);
+        scannerController.close();
         liveRenderHandler.removeCallbacksAndMessages(null);
         ++tableRevision;
         tableWorker.shutdownNow();
@@ -1212,5 +1351,348 @@ public final class MainActivity extends AppCompatActivity {
             pendingExport = null;
         }
         super.onDestroy();
+    }
+
+
+    private LinearLayout dialogForm() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), dp(8));
+        return form;
+    }
+
+    private TextInputEditText formField(LinearLayout form, String hint, String value, boolean numeric) {
+        TextInputLayout layout = new TextInputLayout(this);
+        layout.setHint(hint);
+        TextInputEditText input = new TextInputEditText(this);
+        input.setInputType(numeric ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                | InputType.TYPE_NUMBER_FLAG_SIGNED : InputType.TYPE_CLASS_TEXT);
+        layout.addView(input);
+        form.addView(layout, new LinearLayout.LayoutParams(-1, -2));
+        input.setText(value);
+        return input;
+    }
+
+    private void showMessage(String message) {
+        if (!isFinishing() && !isDestroyed())
+            Snackbar.make(graphView, message == null ? "Operation failed" : message, Snackbar.LENGTH_LONG).show();
+    }
+
+    private void showProjects() {
+        List<String> names = projectStore.names();
+        List<String> choices = new ArrayList<>();
+        choices.add(getString(R.string.project_save));
+        choices.addAll(names);
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.projects)
+                .setItems(choices.toArray(new String[0]), (dialog, which) -> {
+                    if (which == 0) {
+                        LinearLayout form = dialogForm();
+                        TextInputEditText name = formField(form, getString(R.string.project_name), "", false);
+                        androidx.appcompat.app.AlertDialog saveDialog = new MaterialAlertDialogBuilder(this)
+                                .setTitle(R.string.project_save).setView(form)
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(R.string.project_save, null).create();
+                        saveDialog.setOnShowListener(v -> saveDialog.getButton(-1).setOnClickListener(button -> {
+                            try {
+                                String projectName = textOf(name).trim();
+                                if (projectName.startsWith("_")) throw new IllegalArgumentException("Names beginning with _ are reserved");
+                                projectStore.save(projectName, snapshotProject());
+                                saveDialog.dismiss(); showMessage(getString(R.string.project_saved));
+                            } catch (Exception error) { name.setError(error.getMessage()); }
+                        }));
+                        saveDialog.show();
+                    } else {
+                        String selected = names.get(which-1);
+                        new MaterialAlertDialogBuilder(this).setTitle(selected)
+                                .setPositiveButton(R.string.apply, (d,w) -> {
+                                    try { restoreProject(projectStore.load(selected)); }
+                                    catch (Exception error) { showMessage(error.getMessage()); }
+                                }).setNeutralButton(R.string.delete_project, (d,w) -> {
+                                    try { projectStore.delete(selected); }
+                                    catch (Exception error) { showMessage(error.getMessage()); }
+                                }).setNegativeButton(android.R.string.cancel,null).show();
+                    }
+                }).show();
+    }
+
+    private JSONObject snapshotProject() {
+        JSONObject project = new JSONObject();
+        try {
+            project.put("schema", 1);
+            JSONArray functions = new JSONArray();
+            for (FunctionRow row : functionRows) functions.put(new JSONObject()
+                    .put("expression", textOf(row.input)).put("visible", row.isVisible).put("color", row.color));
+            project.put("functions", functions).put("parameters", new JSONArray(parameterValues));
+            project.put("viewport", new JSONArray(graphView.getViewportBounds()));
+            project.put("surface", new JSONArray(surfaceGraphView.getSceneState()));
+            project.put("degrees", useDegrees).put("analysis", analysisEnabled);
+            project.put("trace",traceEnabled);
+            project.put("mode", activeMode == R.id.mode_3d ? "3d" : activeMode == R.id.mode_table ? "table" : "graph");
+            project.put("tableFrom", tableFrom).put("tableTo", tableTo).put("tableStep", tableStep).put("customX", customTableX);
+            JSONArray animations = new JSONArray();
+            for (int i=0;i<26;i++) animations.put(new JSONObject().put("min",animationMin[i])
+                    .put("max",animationMax[i]).put("step",animationStep[i]).put("speed",animationSpeed[i]).put("loop",animationLoop[i]));
+            project.put("animations", animations);
+        } catch (org.json.JSONException error) { throw new IllegalStateException(error); }
+        return project;
+    }
+
+    private void restoreProject(JSONObject project) {
+        try {
+            if (project.getInt("schema") != 1) throw new IllegalArgumentException("Unsupported project");
+            JSONArray functions = project.getJSONArray("functions");
+            if (functions.length()>12) throw new IllegalArgumentException("Maximum 12 functions");
+            double[] parameters=readFiniteArray(project.getJSONArray("parameters"),26);
+            double[] bounds=readFiniteArray(project.getJSONArray("viewport"),4);
+            if (bounds[0]>=bounds[1] || bounds[2]>=bounds[3]) throw new IllegalArgumentException("Invalid viewport");
+            double from=project.optDouble("tableFrom",-10), to=project.optDouble("tableTo",10), step=project.optDouble("tableStep",0.5);
+            String custom=project.optString("customX","");
+            tableXs(from,to,step,custom);
+            double[] scene=project.has("surface") ? readFiniteArray(project.getJSONArray("surface"),9) : null;
+            if (scene != null) SurfaceGraphView.validateSceneState(scene);
+            JSONArray animations=project.optJSONArray("animations");
+            double[][] settings=new double[26][4];
+            boolean[] loops=new boolean[26];
+            for (int i=0;i<26;i++) {
+                JSONObject a=animations == null ? null : animations.getJSONObject(i);
+                settings[i]=a == null ? new double[]{-10,10,0.1,1} : new double[]{
+                        a.getDouble("min"),a.getDouble("max"),a.getDouble("step"),a.getDouble("speed")};
+                validateAnimation(settings[i]);
+                if (parameters[i]<settings[i][0] || parameters[i]>settings[i][1])
+                    throw new IllegalArgumentException("Parameter is outside slider range");
+                loops[i]=a == null || a.optBoolean("loop",true);
+            }
+            List<String> sources=new ArrayList<>(); List<Boolean> visibility=new ArrayList<>(); List<Integer> colors=new ArrayList<>();
+            for (int i=0;i<functions.length();i++) {
+                JSONObject function=functions.getJSONObject(i);
+                String source=function.getString("expression");
+                if (source.length()>4096) throw new IllegalArgumentException("Expression too long");
+                sources.add(source); visibility.add(function.optBoolean("visible",true)); colors.add(function.optInt("color",graphView.getGraphPalette()[i%8]));
+            }
+            Arrays.fill(animationRunning,false); animationHandler.removeCallbacks(animationTick);
+            System.arraycopy(parameters,0,parameterValues,0,26);
+            for(int i=0;i<26;i++) { animationMin[i]=settings[i][0]; animationMax[i]=settings[i][1];
+                animationStep[i]=settings[i][2]; animationSpeed[i]=settings[i][3]; animationLoop[i]=loops[i]; }
+            functionRows.clear(); functionListContainer.removeAllViews(); colorIndex=0; activeInput=calculatorInput;
+            suppressLiveRendering=true;
+            for(int i=0;i<sources.size();i++) {
+                addFunctionInput(sources.get(i),visibility.get(i),false);
+                FunctionRow row=functionRows.get(i); row.color=colors.get(i);
+                row.inputLayout.setStartIconTintList(android.content.res.ColorStateList.valueOf(row.color));
+            }
+            if (functionRows.isEmpty()) addFunctionInput("",true,false);
+            suppressLiveRendering=false;
+            tableFrom=from;tableTo=to;tableStep=step;customTableX=custom;
+            useDegrees=project.optBoolean("degrees",false); graphView.setUseDegrees(useDegrees);
+            ((MaterialButtonToggleGroup)findViewById(R.id.angle_mode_toggle)).check(useDegrees?R.id.btn_deg:R.id.btn_rad);
+            analysisEnabled=project.optBoolean("analysis",true);analysisSwitch.setChecked(analysisEnabled);
+            traceEnabled=project.optBoolean("trace",false);graphView.setTraceEnabled(traceEnabled);
+            ((MaterialToolbar)findViewById(R.id.top_app_bar)).getMenu().findItem(R.id.action_trace).setChecked(traceEnabled);
+            graphView.setAnalysisEnabled(analysisEnabled);graphView.clearCalculusOverlay();
+            graphView.setViewportBounds(bounds[0],bounds[1],bounds[2],bounds[3]);
+            if(scene!=null) surfaceGraphView.setSceneState(scene);
+            displayedParameterMask=-1;
+            String mode=project.optString("mode","graph");
+            viewModeToggle.check(mode.equals("3d")?R.id.mode_3d:mode.equals("table")?R.id.mode_table:R.id.mode_graph);
+            liveRenderHandler.removeCallbacks(liveRenderRunnable); plotFunctions(false);
+        } catch (Exception error) { suppressLiveRendering=false; showMessage(error.getMessage()); }
+    }
+
+    private static double[] readFiniteArray(JSONArray array,int count) throws org.json.JSONException {
+        if(array.length()!=count) throw new IllegalArgumentException("Invalid project array");
+        double[] values=new double[count];
+        for(int i=0;i<count;i++) { values[i]=array.getDouble(i); if(!Double.isFinite(values[i])) throw new IllegalArgumentException("Non-finite project value"); }
+        return values;
+    }
+
+    private void writeTextExport(Uri uri) {
+        String content=pendingTextExport; pendingTextExport=null;
+        if(uri==null||content==null) return;
+        tableWorker.execute(() -> {
+            try(OutputStream output=getContentResolver().openOutputStream(uri)) {
+                if(output==null) throw new java.io.IOException("Cannot open file");
+                output.write(content.getBytes(StandardCharsets.UTF_8));
+                runOnUiThread(() -> showMessage("File exported"));
+            } catch(Exception error) { runOnUiThread(() -> showMessage(error.getMessage())); }
+        });
+    }
+
+    static double[] tableXs(double from,double to,double step,String custom) {
+        if(!custom.trim().isEmpty()) {
+            String[] tokens=custom.trim().split("[,;\\s]+");
+            if(tokens.length>500) throw new IllegalArgumentException("Maximum 500 table rows");
+            double[] values=new double[tokens.length];
+            for(int i=0;i<values.length;i++) { values[i]=Double.parseDouble(tokens[i]);
+                if(!Double.isFinite(values[i])) throw new IllegalArgumentException("X values must be finite"); }
+            return values;
+        }
+        if(!Double.isFinite(from)||!Double.isFinite(to)||!Double.isFinite(step)||from>to||step<=0)
+            throw new IllegalArgumentException("Use finite bounds with From ≤ To and Step > 0");
+        double rows=Math.floor((to-from)/step+1e-9)+1;
+        if(rows>500) throw new IllegalArgumentException("Maximum 500 table rows; increase the step");
+        double[] values=new double[(int)rows];
+        for(int i=0;i<values.length;i++) values[i]=from+i*step;
+        return values;
+    }
+
+    private void showTableSettings() {
+        LinearLayout form=dialogForm();
+        TextInputEditText from=formField(form,getString(R.string.from_value),String.valueOf(tableFrom),true);
+        TextInputEditText to=formField(form,getString(R.string.to_value),String.valueOf(tableTo),true);
+        TextInputEditText step=formField(form,getString(R.string.step_value),String.valueOf(tableStep),true);
+        TextInputEditText custom=formField(form,getString(R.string.custom_x),customTableX,false);
+        androidx.appcompat.app.AlertDialog dialog=new MaterialAlertDialogBuilder(this).setTitle(R.string.table_settings)
+                .setView(form).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.apply,null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(-1).setOnClickListener(button -> {
+            try {
+                double a=Double.parseDouble(textOf(from)),b=Double.parseDouble(textOf(to)),s=Double.parseDouble(textOf(step));
+                tableXs(a,b,s,textOf(custom));
+                tableFrom=a;tableTo=b;tableStep=s;customTableX=textOf(custom);dialog.dismiss();
+                viewModeToggle.check(R.id.mode_table);populateValueTable();
+            } catch(Exception error) { custom.setError(error.getMessage()); }
+        }));dialog.show();
+    }
+
+    private void exportCsv() {
+        List<String> sources=new ArrayList<>();
+        for(FunctionRow row:functionRows) if(row.isVisible&&!textOf(row.input).trim().isEmpty()) sources.add(textOf(row.input).trim());
+        double[] parameters=parameterValues.clone(); boolean degrees=useDegrees;
+        final double[] xs;
+        try { xs=tableXs(tableFrom,tableTo,tableStep,customTableX); }
+        catch(Exception error) { showMessage(error.getMessage());return; }
+        tableWorker.execute(() -> {
+            TableData data=buildTableData(sources,parameters,degrees,xs);
+            StringBuilder csv=new StringBuilder("X");
+            for(String header:data.headers) csv.append(',').append(csvField(header));
+            csv.append('\n');
+            for(String[] row:data.rows) {
+                for(int i=0;i<row.length;i++) { if(i>0) csv.append(',');csv.append(csvField(row[i])); }
+                csv.append('\n');
+            }
+            runOnUiThread(() -> { pendingTextExport=csv.toString();csvExportLauncher.launch("OmniMath-values.csv"); });
+        });
+    }
+
+    static String csvField(String value) {
+        // Prevent spreadsheet formula execution when importing expression headers.
+        if(!value.isEmpty() && "=+@".indexOf(value.charAt(0))>=0) value="'"+value;
+        return "\"" + value.replace("\"","\"\"") + "\"";
+    }
+
+    private static void validateAnimation(double[] values) {
+        for(double value:values) if(!Double.isFinite(value)) throw new IllegalArgumentException("Finite animation settings required");
+        if((float)values[0]>=(float)values[1]||values[2]<=0||values[2]>values[1]-values[0]
+                ||values[3]<=0||values[3]>1e6||Math.abs(values[0])>1e6||Math.abs(values[1])>1e6)
+            throw new IllegalArgumentException("Min < Max; step and speed must be positive");
+    }
+
+    private void showAnimationSettings(int index) {
+        LinearLayout form=dialogForm();
+        TextInputEditText min=formField(form,"Min",String.valueOf(animationMin[index]),true);
+        TextInputEditText max=formField(form,"Max",String.valueOf(animationMax[index]),true);
+        TextInputEditText step=formField(form,getString(R.string.step_value),String.valueOf(animationStep[index]),true);
+        TextInputEditText speed=formField(form,getString(R.string.animation_speed),String.valueOf(animationSpeed[index]),true);
+        MaterialCheckBox loop=new MaterialCheckBox(this);loop.setText(R.string.animation_loop);loop.setChecked(animationLoop[index]);form.addView(loop);
+        androidx.appcompat.app.AlertDialog dialog=new MaterialAlertDialogBuilder(this).setTitle(R.string.animate_settings)
+                .setView(form).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.apply,null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(-1).setOnClickListener(button -> {
+            try {
+                double[] settings={Double.parseDouble(textOf(min)),Double.parseDouble(textOf(max)),
+                        Double.parseDouble(textOf(step)),Double.parseDouble(textOf(speed))};validateAnimation(settings);
+                animationMin[index]=settings[0];animationMax[index]=settings[1];animationStep[index]=settings[2];animationSpeed[index]=settings[3];
+                animationLoop[index]=loop.isChecked();parameterValues[index]=Math.max(settings[0],Math.min(settings[1],parameterValues[index]));
+                displayedParameterMask=-1;updateParameterControls();plotFunctions(false);dialog.dismiss();
+            } catch(Exception error) { speed.setError(error.getMessage()); }
+        }));dialog.show();
+    }
+
+    private void showStudyTools() {
+        List<FunctionRow> eligible=new ArrayList<>();List<String> labels=new ArrayList<>();
+        for(FunctionRow row:functionRows) {
+            if(!row.isVisible) continue;
+            try(MathEngine.CompiledExpression expression=MathEngine.compile(textOf(row.input))) {
+                if(expression.getKind()==MathEngine.KIND_EXPLICIT) { eligible.add(row);labels.add(textOf(row.input)); }
+            } catch(RuntimeException ignored) {}
+        }
+        if(eligible.isEmpty()) { showMessage("Add an explicit function y=f(x)");return; }
+        new MaterialAlertDialogBuilder(this).setTitle(R.string.study_tools)
+                .setItems(labels.toArray(new String[0]),(d,index)->showCalculusForm(eligible.get(index))).show();
+    }
+
+    private void showCalculusForm(FunctionRow row) {
+        LinearLayout form=dialogForm();
+        TextInputEditText x=formField(form,getString(R.string.study_x),"0",true);
+        TextInputEditText a=formField(form,getString(R.string.integral_a),"-1",true);
+        TextInputEditText b=formField(form,getString(R.string.integral_b),"1",true);
+        androidx.appcompat.app.AlertDialog dialog=new MaterialAlertDialogBuilder(this).setTitle(R.string.study_tools)
+                .setView(form).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.calculate,null).create();
+        dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(button-> {
+            final double px,lo,hi;
+            try { px=Double.parseDouble(textOf(x));lo=Double.parseDouble(textOf(a));hi=Double.parseDouble(textOf(b));
+                if(!Double.isFinite(px)||!Double.isFinite(lo)||!Double.isFinite(hi)) throw new IllegalArgumentException("Finite values required");
+            } catch(Exception error) { x.setError(error.getMessage());return; }
+            String source=textOf(row.input);double[] parameters=parameterValues.clone();boolean degrees=useDegrees;
+            dialog.getButton(-1).setEnabled(false);
+            tableWorker.execute(()-> {
+                try(MathEngine.CompiledExpression expression=MathEngine.compile(source)) {
+                    double y=expression.evaluate(px,0,0,parameters,degrees,0);
+                    double slope=expression.derivative(px,parameters,degrees);
+                    double integral=expression.integral(lo,hi,parameters,degrees);
+                    float[] area=new float[1026];
+                    for(int i=0;i<=512;i++) { double xx=Math.min(lo,hi)+Math.abs(hi-lo)*i/512;
+                        area[i*2]=(float)xx;area[i*2+1]=(float)expression.evaluate(xx,0,0,parameters,degrees,0); }
+                    runOnUiThread(()-> {
+                        if(isFinishing()) return;
+                        dialog.dismiss();viewModeToggle.check(R.id.mode_graph);
+                        graphView.setCalculusOverlay(px,y,slope,area);
+                        new MaterialAlertDialogBuilder(this).setTitle(R.string.study_tools)
+                                .setMessage(String.format(Locale.US,"f(%.6g) ≈ %.9g\nf′(%.6g) ≈ %.9g\n∫[%.6g, %.6g] f(x) dx ≈ %.9g\n\nNumerical estimates. NaN means undefined or not converged.",px,y,px,slope,lo,hi,integral))
+                                .setPositiveButton(android.R.string.ok,null).show();
+                    });
+                } catch(Exception error) { runOnUiThread(()-> { dialog.getButton(-1).setEnabled(true);x.setError(error.getMessage()); }); }
+            });
+        }));dialog.show();
+    }
+
+    private void showSurfaceSettings() {
+        double[] state=surfaceGraphView.getSceneState();
+        LinearLayout form=dialogForm();
+        TextInputEditText[] bounds=new TextInputEditText[6];
+        String[] names={"X min","X max","Y min","Y max","Z min","Z max"};
+        for(int i=0;i<6;i++) bounds[i]=formField(form,names[i],String.valueOf(state[i]),true);
+        MaterialButtonToggleGroup camera=new MaterialButtonToggleGroup(this);
+        camera.setSingleSelection(true);
+        String[] presets={getString(R.string.camera_perspective),getString(R.string.camera_top),getString(R.string.camera_front),getString(R.string.camera_side)};
+        for(int i=0;i<4;i++) {
+            final int preset=i;MaterialButton button=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            button.setId(View.generateViewId());button.setText(presets[i]);camera.addView(button,new LinearLayout.LayoutParams(0,dp(56),1));
+            button.setOnClickListener(v->surfaceGraphView.setCameraPreset(preset));
+        }
+        form.addView(camera);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        androidx.appcompat.app.AlertDialog dialog=new MaterialAlertDialogBuilder(this).setTitle(R.string.surface_settings)
+                .setView(scroll).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.apply,null).create();
+        dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(button-> {
+            try {
+                double[] next=surfaceGraphView.getSceneState();
+                for(int i=0;i<6;i++) next[i]=Double.parseDouble(textOf(bounds[i]));
+                surfaceGraphView.setSceneState(next);update3dSurfaces();viewModeToggle.check(R.id.mode_3d);dialog.dismiss();
+            } catch(Exception error) { bounds[0].setError(error.getMessage()); }
+        }));dialog.show();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        animationHandler.removeCallbacks(animationTick);
+        try { projectStore.save("_autosave", snapshotProject()); }
+        catch (Exception error) { android.util.Log.e("OmniMath", "Autosave failed", error); }
+        surfaceGraphView.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        surfaceGraphView.onResume();
+        lastAnimationTime = SystemClock.uptimeMillis();
+        animationHandler.post(animationTick);
     }
 }

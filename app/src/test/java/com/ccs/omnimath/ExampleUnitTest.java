@@ -10,6 +10,19 @@ import static org.junit.Assert.*;
  * @see <a href="http://d.android.com/tools/testing">Testing documentation</a>
  */
 public class ExampleUnitTest {
+    @Test public void tableRangeAndCustomX() {
+        assertArrayEquals(new double[]{-1,-0.5,0,0.5,1},MainActivity.tableXs(-1,1,0.5,""),1e-12);
+        assertArrayEquals(new double[]{-2,0,3.5},MainActivity.tableXs(0,1,1,"-2, 0; 3.5"),1e-12);
+    }
+    @Test(expected=IllegalArgumentException.class) public void tableRejectsTooManyRows() {
+        MainActivity.tableXs(-10,10,0.0001,"");
+    }
+    @Test public void transformationPreservesDomain() {
+        assertEquals("y=x^2+2 {-2<x<3}",MainActivity.transformExplicitExpression("y=x^2 {-2<x<3}",1,2));
+    }
+    @Test public void scannerNormalizesCommonMathGlyphs() {
+        assertEquals("y=x^2-2*pi",ScannerController.normalize("y=x²−2×π"));
+    }
     @Test
     public void addition_isCorrect() {
         assertEquals(4, 2 + 2);

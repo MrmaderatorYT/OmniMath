@@ -2,6 +2,18 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/action_projects"
+        android:title="@string/projects"
+        app:showAsAction="never" />
+    <item android:id="@+id/action_project_import" android:title="@string/project_import" />
+    <item android:id="@+id/action_project_export" android:title="@string/project_export" />
+    <item android:id="@+id/action_trace" android:title="@string/trace_mode" android:checkable="true" />
+    <item android:id="@+id/action_study" android:title="@string/study_tools" />
+    <item android:id="@+id/action_clear_study" android:title="@string/clear_study" />
+    <item android:id="@+id/action_table_settings" android:title="@string/table_settings" />
+    <item android:id="@+id/action_csv" android:title="@string/export_csv" />
+    <item android:id="@+id/action_3d_settings" android:title="@string/surface_settings" />
+    <item
         android:id="@+id/action_export"
         android:icon="@drawable/ic_download_24"
         android:title="@string/action_export_png"

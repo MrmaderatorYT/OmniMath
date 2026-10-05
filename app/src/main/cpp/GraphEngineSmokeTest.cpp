@@ -47,6 +47,23 @@ int main() {
     assert(generateSurface(*surface, viewport, 32, false, parameters).size()
            == 32u * 32u * 3u);
 
+    const auto restricted = compileExpression("y=x^2 {-2<x<=3}");
+    Evaluator restrictedEvaluator(restricted->program, false, parameters);
+    assert(std::isnan(restrictedEvaluator.evaluate(-2, 0)));
+    assert(restrictedEvaluator.evaluate(3, 0) == 9);
+    assert(std::isnan(restrictedEvaluator.evaluate(3.01, 0)));
+    const auto square = compileExpression("x^2");
+    Evaluator squareEvaluator(square->program, false, parameters);
+    assert(std::abs(numericalDerivative(squareEvaluator, 3)-6) < 1e-7);
+    assert(std::abs(numericalIntegral(squareEvaluator, 0, 3)-9) < 1e-7);
+    assert(std::abs(numericalIntegral(squareEvaluator, 3, 0)+9) < 1e-7);
+    const auto singular = compileExpression("1/x");
+    Evaluator singularEvaluator(singular->program, false, parameters);
+    assert(std::isnan(numericalIntegral(singularEvaluator, -1, 1)));
+    const auto cusp = compileExpression("abs(x)");
+    Evaluator cuspEvaluator(cusp->program, false, parameters);
+    assert(std::isnan(numericalDerivative(cuspEvaluator, 0)));
+    assert(compileExpression("Z = x*y")->kind == ExpressionKind::Surface);
     std::cout << "GraphEngine smoke tests passed\n";
     return 0;
 }

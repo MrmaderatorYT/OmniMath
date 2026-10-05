@@ -211,6 +211,27 @@ public final class MathEngine {
             }
         }
 
+        public double derivative(double x, @Nullable double[] parameters, boolean degrees) {
+            return calculus(0, x, 0, parameters, degrees);
+        }
+
+        public double integral(double a, double b, @Nullable double[] parameters, boolean degrees) {
+            return calculus(1, a, b, parameters, degrees);
+        }
+
+        private double calculus(int operation, double a, double b, double[] parameters, boolean degrees) {
+            long handle;
+            synchronized (handleLock) {
+                handle = requireOpenHandleLocked();
+                ++activeCalls;
+            }
+            try {
+                return nativeCalculus(handle, operation, a, b, parameters, degrees);
+            } finally {
+                releaseNativeCall();
+            }
+        }
+
         long getCancellationEpoch() {
             synchronized (handleLock) {
                 return cancellationEpoch;
@@ -310,6 +331,9 @@ public final class MathEngine {
             int resolution, double[] parameters, boolean useDegrees);
 
     private static native long nativeCancelExpression(long handle);
+
+    private static native double nativeCalculus(
+            long handle, int operation, double a, double b, double[] parameters, boolean degrees);
 
     private static native void nativeDestroyExpression(long handle);
 

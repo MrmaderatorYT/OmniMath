@@ -255,6 +255,9 @@ struct Instruction {
 };
 
 struct Program {
+    // Each guard evaluates to a positive number inside the permitted domain.
+    std::vector<std::shared_ptr<const Program>> guards;
+    std::vector<bool> inclusiveGuards;
     std::vector<Instruction> instructions;
     std::size_t maxStack = 0;
     bool usesX = false;
@@ -690,9 +693,19 @@ public:
     explicit Evaluator(const Program &program, bool useDegrees,
                        const ParameterValues &parameters)
             : program_(program), stack_(program.maxStack), useDegrees_(useDegrees),
-              parameters_(parameters) {}
+              parameters_(parameters) {
+        for (const auto &guard : program.guards) {
+            guards_.push_back(std::make_unique<Evaluator>(*guard, useDegrees, parameters));
+        }
+    }
 
     double evaluate(double x, double y, double t = 0.0) noexcept {
+        for (std::size_t i = 0; i < guards_.size(); ++i) {
+            const double value = guards_[i]->evaluate(x, y, t);
+            if (!std::isfinite(value) || (program_.inclusiveGuards[i] ? value < 0 : value <= 0)) {
+                return kNaN;
+            }
+        }
         std::size_t stackPointer = 0;
         for (const Instruction &instruction : program_.instructions) {
             switch (instruction.opcode) {
@@ -759,6 +772,7 @@ private:
     std::vector<double> stack_;
     bool useDegrees_;
     const ParameterValues &parameters_;
+    std::vector<std::unique_ptr<Evaluator>> guards_;
 };
 
 enum class ExpressionKind : std::uint8_t {
@@ -804,6 +818,52 @@ CompiledExpression makeCompiled(ExpressionKind kind, Program program,
 
 std::shared_ptr<const CompiledExpression> compileExpression(const std::string &source) {
     const std::string cleanSource = trim(source);
+    const std::size_t brace = cleanSource.find('{');
+    if (brace != std::string::npos) {
+        if (cleanSource.back() != '}' || cleanSource.find('{', brace + 1) != std::string::npos) {
+            throw ParseError(brace, "Use one domain restriction, e.g. y=x^2 {-2<x<3}");
+        }
+        auto result = std::make_shared<CompiledExpression>(
+                *compileExpression(trim(cleanSource.substr(0, brace))));
+        const std::string domain = cleanSource.substr(brace + 1, cleanSource.size() - brace - 2);
+        std::vector<std::string> terms;
+        std::vector<char> operators;
+        std::vector<bool> inclusive;
+        std::size_t begin = 0;
+        for (std::size_t i = 0; i < domain.size(); ++i) {
+            if (domain[i] != '<' && domain[i] != '>') continue;
+            terms.push_back(domain.substr(begin, i - begin));
+            operators.push_back(domain[i]);
+            const bool equal = i + 1 < domain.size() && domain[i + 1] == '=';
+            inclusive.push_back(equal);
+            if (equal) ++i;
+            begin = i + 1;
+        }
+        terms.push_back(domain.substr(begin));
+        if (operators.empty() || operators.size() > 2) {
+            throw ParseError(brace, "Domain must use one or two comparisons");
+        }
+        for (std::size_t i = 0; i < operators.size(); ++i) {
+            Program left = Parser(terms[i]).parse();
+            Program right = Parser(terms[i + 1]).parse();
+            Program guard = operators[i] == '>' ? std::move(left) : std::move(right);
+            Program negative = operators[i] == '>' ? std::move(right) : std::move(left);
+            guard.instructions.insert(guard.instructions.end(),
+                    negative.instructions.begin(), negative.instructions.end());
+            Instruction subtract;
+            subtract.opcode = OpCode::Subtract;
+            guard.instructions.push_back(subtract);
+            guard.variableMask |= negative.variableMask;
+            guard.finalize();
+            auto sharedGuard = std::make_shared<Program>(std::move(guard));
+            result->program.guards.push_back(sharedGuard);
+            result->program.inclusiveGuards.push_back(inclusive[i]);
+            result->secondProgram.guards.push_back(sharedGuard);
+            result->secondProgram.inclusiveGuards.push_back(inclusive[i]);
+            result->variableMask |= sharedGuard->variableMask;
+        }
+        return result;
+    }
     if (cleanSource.size() >= 5 && cleanSource.front() == '(' && cleanSource.back() == ')') {
         const std::size_t comma = topLevelComma(cleanSource);
         if (comma != std::string::npos) {
@@ -891,12 +951,12 @@ std::shared_ptr<const CompiledExpression> compileExpression(const std::string &s
 
     const std::string leftText = trim(cleanSource.substr(0, equals));
     const std::string rightText = trim(cleanSource.substr(equals + 1));
-    if (leftText == "r") {
+    if (leftText == "r" || leftText == "R") {
         Program radial = Parser(rightText, equals + 1).parse();
         return std::make_shared<CompiledExpression>(makeCompiled(
                 ExpressionKind::Polar, std::move(radial)));
     }
-    if (leftText == "z") {
+    if (leftText == "z" || leftText == "Z") {
         Program surface = Parser(rightText, equals + 1).parse();
         return std::make_shared<CompiledExpression>(makeCompiled(
                 ExpressionKind::Surface, std::move(surface)));
@@ -1437,6 +1497,45 @@ std::vector<float> generateSurface(const CompiledExpression &expression,
     return output;
 }
 
+double numericalDerivative(Evaluator &evaluator, double x) {
+    const double h = std::cbrt(std::numeric_limits<double>::epsilon()) * std::max(1.0, std::abs(x));
+    const double left = evaluator.evaluate(x - h, 0);
+    const double right = evaluator.evaluate(x + h, 0);
+    const double center = evaluator.evaluate(x, 0);
+    if (!std::isfinite(left) || !std::isfinite(right) || !std::isfinite(center)) return kNaN;
+    // A cusp has no unique tangent. Compare left/right slopes before reporting a derivative.
+    const double a = (center - left) / h;
+    const double b = (right - center) / h;
+    if (std::abs(a - b) > 0.005 * (1.0 + std::abs(a) + std::abs(b))) return kNaN;
+    return (right - left) / (2 * h);
+}
+
+double integrateAdaptive(Evaluator &e, double a, double b, double fa, double fm, double fb,
+                         double whole, double tolerance, int depth) {
+    const double m = (a + b) * 0.5;
+    const double fl = e.evaluate((a + m) * 0.5, 0);
+    const double fr = e.evaluate((m + b) * 0.5, 0);
+    if (!std::isfinite(fl) || !std::isfinite(fr)) return kNaN;
+    const double left = (m - a) * (fa + 4 * fl + fm) / 6;
+    const double right = (b - m) * (fm + 4 * fr + fb) / 6;
+    const double delta = left + right - whole;
+    if (std::abs(delta) <= 15 * tolerance) return left + right + delta / 15;
+    if (depth == 0) return kNaN; // Do not label an unconverged/singular integral as exact.
+    return integrateAdaptive(e, a, m, fa, fl, fm, left, tolerance / 2, depth - 1)
+         + integrateAdaptive(e, m, b, fm, fr, fb, right, tolerance / 2, depth - 1);
+}
+
+double numericalIntegral(Evaluator &e, double a, double b) {
+    if (!std::isfinite(a) || !std::isfinite(b)) throw ArgumentError("Finite bounds required");
+    if (a == b) return 0;
+    if (a > b) return -numericalIntegral(e, b, a);
+    const double fa = e.evaluate(a, 0), fm = e.evaluate((a + b) / 2, 0), fb = e.evaluate(b, 0);
+    if (!std::isfinite(fa) || !std::isfinite(fm) || !std::isfinite(fb)) return kNaN;
+    const double whole = (b - a) * (fa + 4 * fm + fb) / 6;
+    return integrateAdaptive(e, a, b, fa, fm, fb, whole,
+                             1e-8 * std::max(1.0, std::abs(whole)), 16);
+}
+
 struct HandleState {
     explicit HandleState(std::shared_ptr<const CompiledExpression> expression)
             : compiled(std::move(expression)) {}
@@ -1831,6 +1930,29 @@ Java_com_ccs_omnimath_MathEngine_nativeGenerateSurface(
         setLastError(state, error.what());
         throwJava(environment, "java/lang/IllegalStateException", error.what());
         return nullptr;
+    }
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeCalculus(
+        JNIEnv *environment, jclass, jlong handle, jint operation, jdouble a, jdouble b,
+        jdoubleArray javaParameters, jboolean useDegrees) {
+    const auto state = findHandle(handle);
+    if (!state) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return kNaN;
+    }
+    try {
+        if (state->compiled->kind != ExpressionKind::Explicit) {
+            throw ArgumentError("Calculus requires an explicit y=f(x) function");
+        }
+        const auto parameters = readParameters(environment, javaParameters);
+        Evaluator evaluator(state->compiled->program, useDegrees != JNI_FALSE, parameters);
+        return operation == 0 ? numericalDerivative(evaluator, a)
+                              : numericalIntegral(evaluator, a, b);
+    } catch (const std::exception &error) {
+        throwJava(environment, "java/lang/IllegalArgumentException", error.what());
+        return kNaN;
     }
 }
 
