@@ -14,3 +14,8 @@
 # The native library uses exported JNI names instead of RegisterNatives. Preserve the Java class
 # and native member names if release shrinking is enabled in a future build configuration.
 -keep class com.ccs.omnimath.MathEngine { *; }
+
+# ML Kit finds its components by instantiating the registrars named in the manifest through
+# reflection. The rule shipped with firebase-components 16.1.0 keeps those classes but not
+# their constructors, so R8 removes them and TextRecognition.getClient() crashes at startup.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
