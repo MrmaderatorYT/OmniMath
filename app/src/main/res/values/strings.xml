@@ -12,7 +12,7 @@
     <string name="action_toggle_visibility">Toggle function visibility</string>
     <string name="action_remove_function">Remove function</string>
     <string name="action_plot">Plot functions</string>
-    <string name="action_plot_expression">Plot this expression</string>
+    <string name="action_calculate_expression">Calculate this expression</string>
     <string name="action_reset_viewport">Reset viewport</string>
     <string name="action_export_png">Export PNG</string>
     <string name="action_scan_equation">Scan equation</string>
@@ -41,8 +41,12 @@
     <string name="calculator_sheet_toggle_description">Expand or collapse the scientific keypad</string>
     <string name="calculator_sheet_collapsed">Collapsed</string>
     <string name="calculator_sheet_expanded">Expanded</string>
-    <string name="calculator_input_hint">Expression to plot</string>
-    <string name="calculator_input_helper">The graph updates automatically as you type</string>
+    <string name="calculator_input_hint">Expression to calculate</string>
+    <string name="calculator_input_helper">Press = for the result. Graphs use the Functions list.</string>
+    <string name="calculator_empty_error">Enter an expression</string>
+    <string name="calculator_expression_error">Enter a numeric expression such as 2*sin(pi/4)</string>
+    <string name="calculator_variable_error">Remove the variable %1$s to calculate a number</string>
+    <string name="calculator_undefined_error">The result is undefined or too large</string>
 
     <string name="key_sin" translatable="false">sin</string>
     <string name="key_cos" translatable="false">cos</string>
@@ -76,7 +80,7 @@
     <string name="key_sqrt_description">Square root</string>
     <string name="key_backspace_description">Delete previous character</string>
     <string name="key_clear_description">Clear expression</string>
-    <string name="key_equals_description">Plot expression</string>
+    <string name="key_equals_description">Calculate or plot the expression</string>
 
     <string name="key_ln" translatable="false">ln</string>
     <string name="key_log" translatable="false">log</string>

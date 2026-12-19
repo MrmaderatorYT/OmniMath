@@ -20,15 +20,14 @@
         app:endIconMode="custom"
         app:startIconDrawable="@drawable/ic_function_24">
 
-        <com.google.android.material.textfield.TextInputEditText
+        <com.ccs.omnimath.MathEditText
             android:id="@+id/function_input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:autofillHints=""
-            android:fontFamily="monospace"
             android:imeOptions="actionDone"
             android:inputType="text|textNoSuggestions"
-            android:maxLines="2"
+            android:maxLines="1"
             android:minHeight="@dimen/min_touch_target"
             android:selectAllOnFocus="false"
             android:textDirection="ltr"

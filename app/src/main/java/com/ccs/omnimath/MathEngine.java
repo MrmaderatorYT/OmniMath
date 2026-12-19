@@ -22,6 +22,9 @@ public final class MathEngine {
     public static final int KIND_PARAMETRIC = 5;
     public static final int KIND_SURFACE = 6;
     public static final int KIND_INEQUALITY_IMPLICIT = 7;
+    public static final int COORDINATE_X = 1;
+    public static final int COORDINATE_Y = 1 << 1;
+    public static final int COORDINATE_T = 1 << 2;
 
     static {
         System.loadLibrary("graph_engine");
@@ -71,6 +74,7 @@ public final class MathEngine {
         private final String source;
         private final int kind;
         private final int variableMask;
+        private final int coordinateMask;
         private final Object handleLock = new Object();
         private long nativeHandle;
         private long deferredDestroyHandle;
@@ -82,6 +86,7 @@ public final class MathEngine {
             this.nativeHandle = nativeHandle;
             this.kind = nativeGetExpressionKind(nativeHandle);
             this.variableMask = nativeGetVariableMask(nativeHandle);
+            this.coordinateMask = nativeGetCoordinateMask(nativeHandle);
         }
 
         @NonNull
@@ -96,6 +101,15 @@ public final class MathEngine {
         /** Bit {@code 0..25} corresponds to parameter {@code a..z}. */
         public int getVariableMask() {
             return variableMask;
+        }
+
+        /**
+         * {@link #COORDINATE_X}, {@link #COORDINATE_Y} and {@link #COORDINATE_T} bits for the
+         * coordinates this expression reads, domain restrictions included. Zero together with
+         * a zero {@link #getVariableMask()} means the expression is a plain number.
+         */
+        public int getCoordinateMask() {
+            return coordinateMask;
         }
 
         public boolean isClosed() {
@@ -321,6 +335,8 @@ public final class MathEngine {
     private static native int nativeGetExpressionKind(long handle);
 
     private static native int nativeGetVariableMask(long handle);
+
+    private static native int nativeGetCoordinateMask(long handle);
 
     private static native double nativeEvaluate(
             long handle, double x, double y, double t, double[] parameters,

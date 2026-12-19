@@ -11,7 +11,7 @@
     <string name="action_toggle_visibility">Перемкнути видимість функції</string>
     <string name="action_remove_function">Видалити функцію</string>
     <string name="action_plot">Побудувати графіки</string>
-    <string name="action_plot_expression">Побудувати цей вираз</string>
+    <string name="action_calculate_expression">Обчислити цей вираз</string>
     <string name="action_reset_viewport">Скинути вигляд</string>
     <string name="action_export_png">Експортувати PNG</string>
     <string name="action_scan_equation">Сканувати рівняння</string>
@@ -40,8 +40,12 @@
     <string name="calculator_sheet_toggle_description">Розгорнути або згорнути наукову клавіатуру</string>
     <string name="calculator_sheet_collapsed">Згорнуто</string>
     <string name="calculator_sheet_expanded">Розгорнуто</string>
-    <string name="calculator_input_hint">Вираз для графіка</string>
-    <string name="calculator_input_helper">Графік оновлюється автоматично під час введення</string>
+    <string name="calculator_input_hint">Вираз для обчислення</string>
+    <string name="calculator_input_helper">Натисніть =, щоб отримати результат. Графіки будуються зі списку функцій.</string>
+    <string name="calculator_empty_error">Введіть вираз</string>
+    <string name="calculator_expression_error">Введіть числовий вираз, наприклад 2*sin(pi/4)</string>
+    <string name="calculator_variable_error">Щоб обчислити число, приберіть змінну %1$s</string>
+    <string name="calculator_undefined_error">Результат не визначено або він завеликий</string>
 
     <string name="key_clear">C</string>
     <string name="key_divide_description">Розділити</string>

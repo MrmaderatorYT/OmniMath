@@ -26,6 +26,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
@@ -778,8 +781,8 @@ public final class MainActivity extends AppCompatActivity {
         if (selectionStart != selectionEnd) {
             editable.delete(selectionStart, selectionEnd);
         } else if (selectionStart > 0) {
-            int previousCodePoint = Character.offsetByCodePoints(editable, selectionStart, -1);
-            editable.delete(previousCodePoint, selectionStart);
+            // "sin(" and "pi" are typeset as one unit, so the keypad removes them as one.
+            editable.delete(MathFormula.deletionStart(editable, selectionStart), selectionStart);
         }
     }
 
@@ -804,41 +807,81 @@ public final class MainActivity extends AppCompatActivity {
 
     private void evaluateCalculatorExpression() {
         String expression = textOf(calculatorInput).trim();
-        if (TextUtils.isEmpty(expression)) {
-            calculatorInputLayout.setError(getString(R.string.function_required_error));
+        if (expression.isEmpty()) {
+            calculatorInputLayout.setError(getString(R.string.calculator_empty_error));
             return;
         }
 
-        try {
-            // Replace visual operators if user typed them manually
-            expression = expression.replace("×", "*").replace("÷", "/").replace("−", "-");
-
-            // Auto-close missing parentheses
-            int openParens = 0;
-            int closeParens = 0;
-            for (int i = 0; i < expression.length(); i++) {
-                char c = expression.charAt(i);
-                if (c == '(') openParens++;
-                else if (c == ')') closeParens++;
+        // Same compiler as the graphs, so every function that plots also calculates.
+        try (MathEngine.CompiledExpression compiled =
+                     MathEngine.compile(closeOpenParentheses(expression))) {
+            if (compiled.getKind() != MathEngine.KIND_EXPLICIT) {
+                calculatorInputLayout.setError(getString(R.string.calculator_expression_error));
+                return;
             }
-            StringBuilder exprBuilder = new StringBuilder(expression);
-            while (openParens > closeParens) {
-                exprBuilder.append(")");
-                closeParens++;
+            String variable = firstFreeVariable(
+                    compiled.getCoordinateMask(), compiled.getVariableMask());
+            if (variable != null) {
+                calculatorInputLayout.setError(
+                        getString(R.string.calculator_variable_error, variable));
+                return;
             }
-            expression = exprBuilder.toString();
-
-            double result = ExpressionEvaluator.evaluate(expression, useDegrees);
-            String resStr = String.valueOf(result);
-            if (resStr.endsWith(".0")) {
-                resStr = resStr.substring(0, resStr.length() - 2);
+            double result = compiled.evaluate(0.0, 0.0, 0.0, null, useDegrees, 0);
+            if (!Double.isFinite(result)) {
+                calculatorInputLayout.setError(getString(R.string.calculator_undefined_error));
+                return;
             }
-            calculatorInput.setText(resStr);
-            calculatorInput.setSelection(resStr.length());
+            String text = formatCalculatorResult(result);
+            calculatorInput.setText(text);
+            calculatorInput.setSelection(text.length());
             calculatorInputLayout.setError(null);
-        } catch (Exception e) {
-            calculatorInputLayout.setError(getString(R.string.function_required_error));
+        } catch (RuntimeException error) {
+            String detail = error.getMessage();
+            calculatorInputLayout.setError(TextUtils.isEmpty(detail)
+                    ? getString(R.string.calculator_expression_error) : detail);
         }
+    }
+
+    /** Appends the closing parentheses a keypad user has not typed yet, e.g. {@code sin(30}. */
+    @NonNull
+    static String closeOpenParentheses(@NonNull String expression) {
+        int open = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char c = expression.charAt(i);
+            if (c == '(') open++;
+            else if (c == ')') open--;
+        }
+        if (open <= 0) return expression;
+        StringBuilder builder = new StringBuilder(expression);
+        while (open-- > 0) builder.append(')');
+        return builder.toString();
+    }
+
+    /**
+     * Names the first variable that keeps an expression from being a plain number, or returns
+     * {@code null}. Masks are those of {@link MathEngine.CompiledExpression}.
+     */
+    @Nullable
+    static String firstFreeVariable(int coordinateMask, int parameterMask) {
+        if ((coordinateMask & MathEngine.COORDINATE_X) != 0) return "x";
+        if ((coordinateMask & MathEngine.COORDINATE_Y) != 0) return "y";
+        if ((coordinateMask & MathEngine.COORDINATE_T) != 0) return "t";
+        if (parameterMask == 0) return null;
+        return String.valueOf((char) ('a' + Integer.numberOfTrailingZeros(parameterMask)));
+    }
+
+    /**
+     * Formats a finite result with at most 12 significant digits. The text stays valid input
+     * for the expression compiler, so a result can be used in the next calculation.
+     */
+    @NonNull
+    static String formatCalculatorResult(double value) {
+        if (value == 0.0) return "0";
+        BigDecimal rounded = new BigDecimal(value)
+                .round(new MathContext(12, RoundingMode.HALF_EVEN)).stripTrailingZeros();
+        double magnitude = Math.abs(value);
+        return magnitude >= 1.0e-6 && magnitude < 1.0e15
+                ? rounded.toPlainString() : rounded.toString();
     }
 
     private void plotFunctions(boolean hideKeyboard) {

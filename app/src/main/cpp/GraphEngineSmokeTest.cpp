@@ -64,6 +64,19 @@ int main() {
     Evaluator cuspEvaluator(cusp->program, false, parameters);
     assert(std::isnan(numericalDerivative(cuspEvaluator, 0)));
     assert(compileExpression("Z = x*y")->kind == ExpressionKind::Surface);
+
+    // The calculator evaluates plain numbers through the same compiler as the graphs.
+    const auto number = compileExpression("2(3+4)!/asin(1)");
+    assert(number->kind == ExpressionKind::Explicit);
+    assert(coordinateMask(number->program) == 0u && number->variableMask == 0u);
+    assert(std::abs(Evaluator(number->program, false, parameters).evaluate(0, 0)
+                    - 2.0 * 5040.0 / std::asin(1.0)) < 1.0e-9);
+    assert(std::abs(Evaluator(compileExpression("sin(90)+log2(8)")->program, true, parameters)
+                            .evaluate(0, 0) - 4.0) < 1.0e-12);
+    assert(coordinateMask(compileExpression("2x+1")->program) == 1u);
+    assert(coordinateMask(compileExpression("r=theta")->program) == 4u);
+    assert(coordinateMask(compileExpression("3 {x>0}")->program) == 1u);
+    assert(compileExpression("2k")->variableMask == (1u << 10));
     std::cout << "GraphEngine smoke tests passed\n";
     return 0;
 }

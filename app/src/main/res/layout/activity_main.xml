@@ -412,21 +412,20 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/spacing_small"
                     android:hint="@string/calculator_input_hint"
-                    app:endIconContentDescription="@string/action_plot_expression"
+                    app:endIconContentDescription="@string/action_calculate_expression"
                     app:endIconDrawable="@drawable/ic_plot_24"
                     app:endIconMode="custom"
                     app:helperText="@string/calculator_input_helper"
                     app:startIconDrawable="@drawable/ic_calculate_24">
 
-                    <com.google.android.material.textfield.TextInputEditText
+                    <com.ccs.omnimath.MathEditText
                         android:id="@+id/calculator_input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:autofillHints=""
-                        android:fontFamily="monospace"
                         android:imeOptions="actionDone"
                         android:inputType="text|textNoSuggestions"
-                        android:maxLines="2"
+                        android:maxLines="1"
                         android:minHeight="@dimen/min_touch_target"
                         android:textDirection="ltr"
                         tools:ignore="Autofill" />

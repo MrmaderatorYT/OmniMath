@@ -793,6 +793,17 @@ struct CompiledExpression {
     std::uint32_t variableMask = 0;
 };
 
+// Bit 0 = x, bit 1 = y, bit 2 = t/theta. Domain guards count as well, so a caller can tell
+// whether an expression is a plain number that needs no coordinate to evaluate.
+std::uint32_t coordinateMask(const Program &program) {
+    std::uint32_t mask = (program.usesX ? 1u : 0u) | (program.usesY ? 2u : 0u) |
+                         (program.usesT ? 4u : 0u);
+    for (const auto &guard : program.guards) {
+        if (guard != nullptr) mask |= coordinateMask(*guard);
+    }
+    return mask;
+}
+
 std::string trim(const std::string &value) {
     const std::size_t first = value.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return {};
@@ -1885,6 +1896,18 @@ Java_com_ccs_omnimath_MathEngine_nativeGetVariableMask(
         return 0;
     }
     return static_cast<jint>(state->compiled->variableMask);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ccs_omnimath_MathEngine_nativeGetCoordinateMask(
+        JNIEnv *environment, jclass /* clazz */, jlong handle) {
+    const std::shared_ptr<HandleState> state = findHandle(handle);
+    if (state == nullptr) {
+        throwJava(environment, "java/lang/IllegalStateException", "Expression handle is invalid");
+        return 0;
+    }
+    return static_cast<jint>(coordinateMask(state->compiled->program) |
+                             coordinateMask(state->compiled->secondProgram));
 }
 
 extern "C" JNIEXPORT jdouble JNICALL
