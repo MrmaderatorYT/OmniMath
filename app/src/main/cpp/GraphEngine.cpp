@@ -2894,10 +2894,15 @@ struct Point {
  */
 bool findJump(Evaluator &evaluator, Point &left, Point &right, double smallest) {
     for (int step = 0; step < 40; ++step) {
-        const double middle = left.x + (right.x - left.x) * 0.5;
+        double middle = left.x + (right.x - left.x) * 0.5;
         if (!(left.x < middle && middle < right.x)) break;
-        const double value = evaluator.evaluate(middle, 0.0);
-        if (!std::isfinite(value)) break;
+        double value = evaluator.evaluate(middle, 0.0);
+        if (!std::isfinite(value)) {
+            // |x|/x is undefined exactly where it jumps: look next to that point.
+            middle = left.x + (right.x - left.x) * 0.375;
+            value = evaluator.evaluate(middle, 0.0);
+            if (!std::isfinite(value) || !(left.x < middle && middle < right.x)) break;
+        }
         (std::abs(value - left.y) > std::abs(right.y - value) ? right : left) = {middle, value};
         if (std::abs(right.y - left.y) < smallest) return false;
     }
