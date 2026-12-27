@@ -142,7 +142,9 @@ public class FeatureIntegrationTest {
         TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         try {
             Text result=Tasks.await(recognizer.process(InputImage.fromBitmap(image,0)),30,TimeUnit.SECONDS);
-            assertTrue(result.getText(),result.getText().replaceAll("\\s+","").contains("x+2"));
+            // The app reads X as x.
+            assertTrue(result.getText(),result.getText().replaceAll("\\s+","")
+                    .toLowerCase(java.util.Locale.ROOT).contains("x+2"));
         } finally {recognizer.close();image.recycle();}
     }
     @Test public void projectRoundTripRetainsFunctionAndVisibility() throws Exception {

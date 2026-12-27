@@ -2,6 +2,13 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// The release key: keystore.properties stays on this computer. Without it release builds are unsigned.
+def keystoreFile = rootProject.file('keystore.properties')
+def keystore = new Properties()
+if (keystoreFile.exists()) keystoreFile.withReader('UTF-8') { keystore.load(it) }
+// 'value' and "value" mean the same as value.
+keystore.replaceAll { key, value -> value.trim().replaceAll(/^(['"])(.*)\1$/, '$2') }
+
 android {
     namespace = 'com.ccs.omnimath'
     compileSdk {
@@ -20,8 +27,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystore['storePassword']) {
+            release {
+                storeFile = rootProject.file(keystore['storeFile'])
+                storePassword = keystore['storePassword']
+                keyAlias = keystore['keyAlias']
+                keyPassword = keystore['keyPassword'] ?: keystore['storePassword']
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName('release')
             // R8 shrinks, optimizes and obfuscates release code, and unused resources are
             // dropped. mapping.txt for reading stack traces is packed into the AAB.
             minifyEnabled = true
