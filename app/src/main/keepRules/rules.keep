@@ -19,3 +19,6 @@
 # reflection. The rule shipped with firebase-components 16.1.0 keeps those classes but not
 # their constructors, so R8 removes them and TextRecognition.getClient() crashes at startup.
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+
+# GraphEngine.cpp looks this class and its constructor up by name to report errors.
+-keep class com.ccs.omnimath.ExpressionException { <init>(int, int, java.lang.String, java.lang.String); }

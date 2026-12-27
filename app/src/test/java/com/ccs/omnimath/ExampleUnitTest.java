@@ -4,50 +4,45 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * @see <a href="http://d.android.com/tools/testing">Testing documentation</a>
- */
 public class ExampleUnitTest {
     @Test public void tableRangeAndCustomX() {
-        assertArrayEquals(new double[]{-1,-0.5,0,0.5,1},MainActivity.tableXs(-1,1,0.5,""),1e-12);
-        assertArrayEquals(new double[]{-2,0,3.5},MainActivity.tableXs(0,1,1,"-2, 0; 3.5"),1e-12);
+        assertArrayEquals(new double[]{-1,-0.5,0,0.5,1},ValueTable.xValues(-1,1,0.5,""),1e-12);
+        assertArrayEquals(new double[]{-2,0,3.5},ValueTable.xValues(0,1,1,"-2, 0; 3.5"),1e-12);
     }
     @Test(expected=IllegalArgumentException.class) public void tableRejectsTooManyRows() {
-        MainActivity.tableXs(-10,10,0.0001,"");
+        ValueTable.xValues(-10,10,0.0001,"");
     }
     @Test public void transformationPreservesDomain() {
-        assertEquals("y=x^2+2 {-2<x<3}",MainActivity.transformExplicitExpression("y=x^2 {-2<x<3}",1,2));
+        assertEquals("y=x^2+2 {-2<x<3}",ExpressionText.transform("y=x^2 {-2<x<3}",1,2));
     }
     @Test public void scannerNormalizesCommonMathGlyphs() {
         assertEquals("y=x^2-2*pi",ScannerController.normalize("y=x²−2×π"));
     }
     @Test public void calculatorResultIsReadableAndReusable() {
-        assertEquals("0", MainActivity.formatCalculatorResult(-0.0));
-        assertEquals("4", MainActivity.formatCalculatorResult(4.0));
-        assertEquals("0.3", MainActivity.formatCalculatorResult(0.1 + 0.2));
-        assertEquals("-2.5", MainActivity.formatCalculatorResult(-2.5));
-        assertEquals("0.333333333333", MainActivity.formatCalculatorResult(1.0 / 3.0));
-        assertEquals("10000000000", MainActivity.formatCalculatorResult(1.0e10));
-        assertEquals("1E+20", MainActivity.formatCalculatorResult(1.0e20));
-        assertEquals("5E-7", MainActivity.formatCalculatorResult(5.0e-7));
+        assertEquals("0", ExpressionText.formatResult(-0.0));
+        assertEquals("4", ExpressionText.formatResult(4.0));
+        assertEquals("0.3", ExpressionText.formatResult(0.1 + 0.2));
+        assertEquals("-2.5", ExpressionText.formatResult(-2.5));
+        assertEquals("0.333333333333", ExpressionText.formatResult(1.0 / 3.0));
+        assertEquals("10000000000", ExpressionText.formatResult(1.0e10));
+        assertEquals("1E+20", ExpressionText.formatResult(1.0e20));
+        assertEquals("5E-7", ExpressionText.formatResult(5.0e-7));
         for (double value : new double[]{0.1 + 0.2, 1.0e20, 5.0e-7, -123456.789, Math.PI}) {
-            assertEquals(value, Double.parseDouble(MainActivity.formatCalculatorResult(value)),
+            assertEquals(value, Double.parseDouble(ExpressionText.formatResult(value)),
                     Math.abs(value) * 1.0e-11);
         }
     }
     @Test public void calculatorClosesOnlyMissingParentheses() {
-        assertEquals("sin(30)", MainActivity.closeOpenParentheses("sin(30"));
-        assertEquals("2*(3+(4))", MainActivity.closeOpenParentheses("2*(3+(4"));
-        assertEquals("(1+2)", MainActivity.closeOpenParentheses("(1+2)"));
-        assertEquals("1+2)", MainActivity.closeOpenParentheses("1+2)"));
+        assertEquals("sin(30)", ExpressionText.closeOpenParentheses("sin(30"));
+        assertEquals("2*(3+(4))", ExpressionText.closeOpenParentheses("2*(3+(4"));
+        assertEquals("(1+2)", ExpressionText.closeOpenParentheses("(1+2)"));
+        assertEquals("1+2)", ExpressionText.closeOpenParentheses("1+2)"));
     }
     @Test public void calculatorNamesTheVariableThatBlocksANumber() {
-        assertNull(MainActivity.firstFreeVariable(0, 0));
-        assertEquals("x", MainActivity.firstFreeVariable(MathEngine.COORDINATE_X, 1 << 10));
-        assertEquals("t", MainActivity.firstFreeVariable(MathEngine.COORDINATE_T, 0));
-        assertEquals("k", MainActivity.firstFreeVariable(0, 1 << 10));
+        assertNull(ExpressionText.firstFreeVariable(0, 0));
+        assertEquals("x", ExpressionText.firstFreeVariable(MathEngine.COORDINATE_X, 1 << 10));
+        assertEquals("t", ExpressionText.firstFreeVariable(MathEngine.COORDINATE_T, 0));
+        assertEquals("k", ExpressionText.firstFreeVariable(0, 1 << 10));
     }
     private static void assertLatex(String expected, String source) {
         assertEquals(source, expected, MathFormula.toLatex(source));
@@ -107,32 +102,27 @@ public class ExampleUnitTest {
         assertEquals(0, MathFormula.deletionStart("", 0));
     }
     @Test
-    public void addition_isCorrect() {
-        assertEquals(4, 2 + 2);
-    }
-
-    @Test
     public void directManipulation_scalesXAndMovesY() {
         assertEquals(
                 "sin(2*x)+2",
-                MainActivity.transformExplicitExpression("sin(x)", 2.0, 2.0));
+                ExpressionText.transform("sin(x)", 2.0, 2.0));
         assertEquals(
                 "y=cos(0.5*x)-1.5",
-                MainActivity.transformExplicitExpression("y=cos(x)", 0.5, -1.5));
+                ExpressionText.transform("y=cos(x)", 0.5, -1.5));
     }
 
     @Test
     public void directManipulation_normalizesRightHandYEquation() {
         assertEquals(
                 "y=x^2+1",
-                MainActivity.transformExplicitExpression("x^2 = y", 1.0, 1.0));
+                ExpressionText.transform("x^2 = y", 1.0, 1.0));
     }
 
     @Test
     public void surfaceDetection_acceptsSpacingAndCase() {
-        assertTrue(MainActivity.isSurfaceExpression("z=sin(x)*cos(y)"));
-        assertTrue(MainActivity.isSurfaceExpression(" Z = x^2-y^2"));
-        assertFalse(MainActivity.isSurfaceExpression("y=x^2"));
-        assertFalse(MainActivity.isSurfaceExpression("sin(x)"));
+        assertTrue(ExpressionText.isSurface("z=sin(x)*cos(y)"));
+        assertTrue(ExpressionText.isSurface(" Z = x^2-y^2"));
+        assertFalse(ExpressionText.isSurface("y=x^2"));
+        assertFalse(ExpressionText.isSurface("sin(x)"));
     }
 }

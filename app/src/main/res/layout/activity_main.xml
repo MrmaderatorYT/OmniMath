@@ -405,6 +405,22 @@
 
                 </LinearLayout>
 
+                <HorizontalScrollView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <com.ccs.omnimath.FormulaView
+                        android:id="@+id/calculator_last"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="40dp"
+                        android:paddingHorizontal="@dimen/spacing_medium"
+                        android:paddingVertical="@dimen/spacing_extra_small" />
+                </HorizontalScrollView>
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/calculator_input_layout"
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -416,7 +432,8 @@
                     app:endIconDrawable="@drawable/ic_plot_24"
                     app:endIconMode="custom"
                     app:helperText="@string/calculator_input_helper"
-                    app:startIconDrawable="@drawable/ic_calculate_24">
+                    app:startIconContentDescription="@string/calculator_history"
+                    app:startIconDrawable="@drawable/ic_history_24">
 
                     <com.ccs.omnimath.MathEditText
                         android:id="@+id/calculator_input"
@@ -427,6 +444,7 @@
                         android:inputType="text|textNoSuggestions"
                         android:maxLines="1"
                         android:minHeight="@dimen/min_touch_target"
+                        android:saveEnabled="false"
                         android:textDirection="ltr"
                         tools:ignore="Autofill" />
 
@@ -439,7 +457,7 @@
                     android:layout_marginTop="@dimen/spacing_small"
                     android:alignmentMode="alignMargins"
                     android:columnCount="5"
-                    android:rowCount="7"
+                    android:rowCount="8"
                     android:useDefaultMargins="false">
 
                     <com.google.android.material.button.MaterialButton
@@ -511,6 +529,45 @@
                         android:layout_columnWeight="1"
                         android:tag="abs("
                         android:text="@string/key_abs" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_answer"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_answer_description"
+                        android:text="@string/key_answer" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_comma"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_comma_description"
+                        android:tag=","
+                        android:text="@string/key_comma" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_factorial"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_factorial_description"
+                        android:tag="!"
+                        android:text="@string/key_factorial" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_combinations"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_combinations_description"
+                        android:tag="nCr("
+                        android:text="@string/key_combinations" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/key_sum"
+                        style="@style/Widget.OmniMath.Key.Function"
+                        android:layout_columnWeight="1"
+                        android:contentDescription="@string/key_sum_description"
+                        android:tag="sum(n,1,10,"
+                        android:text="@string/key_sum" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/key_7"

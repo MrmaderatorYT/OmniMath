@@ -5,6 +5,9 @@ import android.graphics.*;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import android.os.*;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.view.*;
 import android.widget.FrameLayout;
@@ -16,17 +19,15 @@ import java.util.concurrent.*;
 /** Native sampled meshes displayed by an ES 2.0 depth-tested renderer. */
 public final class SurfaceGraphView extends FrameLayout {
     public static final class SurfaceDef {
-        final String expression;final int color;final double[] parameters;
-        public SurfaceDef(@NonNull String expression,@ColorInt int color,@Nullable double[] parameters) {
-            this.expression=expression.trim();this.color=color;
-            this.parameters=parameters==null?new double[26]:parameters.clone();
-            if(parameters==null)Arrays.fill(this.parameters,1);
+        final Expression expression;final int color;final double[] parameters;
+        SurfaceDef(@NonNull Expression expression,@ColorInt int color,@NonNull double[] parameters) {
+            this.expression=expression;this.color=color;this.parameters=parameters.clone();
         }
     }
     private final GLSurfaceView glView;
     private final SurfaceRenderer renderer;
     private final View labels;
-    private final Paint labelPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint labelPaint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ScaleGestureDetector scaleDetector;
@@ -52,7 +53,7 @@ public final class SurfaceGraphView extends FrameLayout {
                 scene[8]=Math.max(0.3,Math.min(8,scene[8]*detector.getScaleFactor()));refreshCamera();return true;
             }
         });
-        setContentDescription("3D graphs. Drag to rotate; pinch to zoom.");
+        setContentDescription(context.getString(R.string.surface_content_description));
     }
     public void setSurfaces(@NonNull List<SurfaceDef> definitions,boolean degrees) {
         List<SurfaceDef> snapshot=new ArrayList<>(definitions);
@@ -63,11 +64,11 @@ public final class SurfaceGraphView extends FrameLayout {
             int n=Math.max(28,Math.min(64,1+(int)Math.sqrt(10000.0/Math.max(1,snapshot.size()))));
             for(SurfaceDef def:snapshot) {
                 if(serial!=revision)return;
-                try(MathEngine.CompiledExpression expression=MathEngine.compile(def.expression)) {
+                try(MathEngine.CompiledExpression expression=def.expression.compile()) {
                     if(expression.getKind()!=MathEngine.KIND_SURFACE)continue;
                     float[] vertices=expression.generateSurface(bounds[0],bounds[1],bounds[2],bounds[3],n,def.parameters,degrees);
                     next.add(new SurfaceRenderer.Mesh(vertices,n,def.color));
-                } catch(RuntimeException e){if(firstError==null)firstError=e.getMessage();}
+                } catch(RuntimeException e){if(firstError==null)firstError=ErrorText.describe(getContext(),e);}
             }
             String completedError=firstError;
             main.post(()-> {
@@ -85,11 +86,11 @@ public final class SurfaceGraphView extends FrameLayout {
     }
     public double[] getSceneState(){return scene.clone();}
     static void validateSceneState(double[] values) {
-        if(values.length!=9)throw new IllegalArgumentException("Invalid 3D scene");
-        for(double value:values)if(!Double.isFinite(value))throw new IllegalArgumentException("Finite 3D values required");
+        if(values.length!=9)throw new UserException(R.string.error_project_format);
+        for(double value:values)if(!Double.isFinite(value))throw new UserException(R.string.error_number_required);
         for(int i=0;i<6;i+=2)if(values[i]>=values[i+1]||Math.abs(values[i])>1e6||Math.abs(values[i+1])>1e6||values[i+1]-values[i]<1e-5)
-            throw new IllegalArgumentException("Each 3D minimum must be less than its maximum");
-        if(values[8]<0.3||values[8]>8)throw new IllegalArgumentException("Invalid 3D zoom");
+            throw new UserException(R.string.error_surface_range);
+        if(values[8]<0.3||values[8]>8)throw new UserException(R.string.error_project_format);
     }
     public void setSceneState(double[] values){validateSceneState(values);scene=values.clone();refreshCamera();}
     private void refreshCamera(){renderer.scene=scene.clone();glView.requestRender();labels.invalidate();}
@@ -108,6 +109,10 @@ public final class SurfaceGraphView extends FrameLayout {
                 scene[7]=Math.max(-1.55,Math.min(1.55,scene[7]+(event.getY()-lastY)*0.009));refreshCamera();
             }
             lastX=event.getX();lastY=event.getY();
+        } else if(event.getActionMasked()==MotionEvent.ACTION_POINTER_UP) {
+            // The finger that stays on the screen goes on from where it is. The view must not jump.
+            int remaining=event.getActionIndex()==0?1:0;
+            lastX=event.getX(remaining);lastY=event.getY(remaining);
         } else if(event.getActionMasked()==MotionEvent.ACTION_UP||event.getActionMasked()==MotionEvent.ACTION_CANCEL) {
             if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);performClick();
         }
@@ -133,8 +138,14 @@ public final class SurfaceGraphView extends FrameLayout {
             canvas.drawText(names[i],(out[0]/out[3]+1)*width/2+4,(1-out[1]/out[3])*height/2-4,labelPaint);
         }
         if(message&&renderer.meshes.isEmpty()) {
-            labelPaint.setColor(0xFF777777);labelPaint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(error==null?"z = f(x,y)":error,width/2f,height-24,labelPaint);labelPaint.setTextAlign(Paint.Align.LEFT);
+            labelPaint.setColor(0xFF777777);
+            String text=error==null?"z = f(x,y)":error;
+            // Below the mode switch. The sliders cover the lower edge.
+            int margin=Forms.dp(getContext(),24),top=Forms.dp(getContext(),64);
+            canvas.save();canvas.translate(margin,top);
+            StaticLayout.Builder.obtain(text,0,text.length(),labelPaint,Math.max(1,width-2*margin))
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER).build().draw(canvas);
+            canvas.restore();
         }
     }
     @Override protected void onDetachedFromWindow(){++revision;worker.shutdownNow();super.onDetachedFromWindow();}

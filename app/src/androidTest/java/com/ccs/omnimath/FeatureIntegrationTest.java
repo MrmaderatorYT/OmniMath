@@ -63,14 +63,14 @@ public class FeatureIntegrationTest {
     }
     @Test public void formulaCaretFollowsTheTypesetLayout() {
         MathTypesetter typesetter=new MathTypesetter(48f);
-        typesetter.setSource("12");float lineHeight=typesetter.getAscent()+typesetter.getDescent();
+        typesetter.setSource("12",0);float lineHeight=typesetter.getAscent()+typesetter.getDescent();
         // An exponent raises the caret; closing its hidden parenthesis returns to the baseline.
-        typesetter.setSource("x^(2+1)");
+        typesetter.setSource("x^(2+1)",0);
         assertTrue(caretOf(typesetter,6).bottom<caretOf(typesetter,1).bottom-4f);
         assertEquals(caretOf(typesetter,1).bottom,caretOf(typesetter,7).bottom,0.01f);
         assertEquals(typesetter.getWidth(),caretOf(typesetter,7).x,0.01f);
         // A fraction stacks: numerator above the denominator, and the field grows.
-        typesetter.setSource("(x+1)/(x-1)");
+        typesetter.setSource("(x+1)/(x-1)",0);
         assertTrue(typesetter.getAscent()+typesetter.getDescent()>lineHeight*1.6f);
         assertTrue(caretOf(typesetter,4).bottom<=caretOf(typesetter,7).top);
         assertTrue(caretOf(typesetter,11).x>caretOf(typesetter,10).x);
@@ -80,12 +80,13 @@ public class FeatureIntegrationTest {
         inside=caretOf(typesetter,4);
         assertEquals(4,typesetter.offsetAt(inside.x,(inside.top+inside.bottom)/2f));
         // An unfinished exponent offers a slot, and the caret is inside it.
-        typesetter.setSource("x^");
+        typesetter.setSource("x^",0);
         assertTrue(caretOf(typesetter,2).x>caretOf(typesetter,1).x);
         assertTrue(caretOf(typesetter,2).bottom<caretOf(typesetter,1).bottom);
         // Touching where a caret is drawn selects that caret again, for every reachable offset.
-        for(String source:new String[]{"y=x^2","(x+1)/(x-1)","sqrt(x^2+1)/2","abs(x)^(1/2)","sin(pi x)+2theta","1/","root(x,3)","y=x^2 {-2<x<=3}","((1/2)/3)^x!"}) {
-            typesetter.setSource(source);
+        for(String source:new String[]{"y=x^2","(x+1)/(x-1)","sqrt(x^2+1)/2","abs(x)^(1/2)","sin(pi x)+2theta","1/","root(x,3)","y=x^2 {-2<x<=3}","((1/2)/3)^x!",
+                "f'(x)+f(x+1)","y={x<0: -x, x>=0: x^2}","{x<0: 1/x, 2}","sum(n,1,10,n^2)/2","prod(k,1,n,k)","sum(n,1,","f''(","nCr(5,2)"}) {
+            typesetter.setSource(source,1<<('f'-'a'));
             for(int offset=0;offset<=source.length();offset++) {
                 MathTypesetter.Caret expected=caretOf(typesetter,offset);
                 assertTrue(source,Float.isFinite(expected.x)&&expected.x>=-0.01f&&expected.x<=typesetter.getWidth()+0.01f);

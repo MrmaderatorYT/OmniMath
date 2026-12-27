@@ -86,12 +86,22 @@ final class MathTypesetter {
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
-        setSource("");
+        setSource("", 0);
     }
 
-    void setSource(@NonNull CharSequence source) {
-        length = source.length();
-        root = layout(MathFormula.parse(source), baseSize);
+    /** {@code functions} is a mask of the letters that are functions. */
+    void setSource(@NonNull CharSequence source, int functions) {
+        setFormula(MathFormula.parse(source, functions), source.length());
+    }
+
+    /** Shows a formula that was not typed. There is no place for a caret in it. */
+    void setFormula(@NonNull Node formula) {
+        setFormula(formula, 0);
+    }
+
+    private void setFormula(Node formula, int sourceLength) {
+        length = sourceLength;
+        root = layout(formula, baseSize);
         stopPriority = new int[length + 1];
         stopDepth = new int[length + 1];
         stopX = new float[length + 1];
@@ -166,14 +176,22 @@ final class MathTypesetter {
             case MathFormula.POWER: return layoutPower(node, size);
             case MathFormula.ROOT: return layoutRoot(node, size);
             case MathFormula.DELIMITED: return layoutDelimited(node, size);
+            case MathFormula.GRID: return layoutGrid(node, size);
+            case MathFormula.SERIES: return layoutSeries(node, size);
             default: return layoutRow(node, size);
         }
     }
 
     private Box layoutLeaf(Node node, float size) {
         Box box = new Box(node, size);
-        usePaint(size, typefaceOf(node));
+        Typeface typeface = typefaceOf(node);
+        usePaint(size, typeface);
         box.width = paint.measureText(node.text);
+        if (typeface == italic) {
+            // The top of an f leans over whatever follows it, such as a prime.
+            paint.getTextBounds(node.text, 0, node.text.length(), bounds);
+            box.width = Math.max(box.width, bounds.right);
+        }
         box.ascent = ascent(size);
         box.descent = descent(size);
         return box;
@@ -209,8 +227,15 @@ final class MathTypesetter {
         return Math.max(spaceAfter(previous, current, size), spaceBefore(previous, current, size));
     }
 
+    /** The name in "sin²", so that it is spaced like a plain function name. */
+    private static Node functionOf(Node node) {
+        return node.type == MathFormula.POWER && node.children[0].isLeaf(MathFormula.FUNCTION)
+                ? node.children[0] : node;
+    }
+
     private static float spaceAfter(Node node, Node next, float size) {
         if (node == null) return 0f;
+        node = functionOf(node);
         if (node.type == MathFormula.FRACTION) return size * 0.08f;
         if (node.type != MathFormula.LEAF) return 0f;
         switch (node.style) {
@@ -219,7 +244,8 @@ final class MathTypesetter {
             case MathFormula.RELATION:
                 return size * 0.3f;
             case MathFormula.PUNCTUATION:
-                return node.text.equals(",") ? size * 0.25f : 0f;
+                return node.text.equals(",") ? size * 0.25f
+                        : node.text.equals(":") ? size * 0.4f : 0f;
             case MathFormula.FUNCTION:
                 return next.type == MathFormula.DELIMITED ? 0f : size * 0.14f;
             default:
@@ -229,7 +255,9 @@ final class MathTypesetter {
 
     private static float spaceBefore(Node previous, Node node, float size) {
         if (previous == null) return 0f;
+        node = functionOf(node);
         if (node.type == MathFormula.FRACTION) return size * 0.08f;
+        if (node.type == MathFormula.SERIES) return size * 0.14f;
         if (node.type == MathFormula.DELIMITED) {
             // A domain restriction such as y=x^2 {-2<x<3} reads as a separate clause.
             return node.children[0].text.equals("{") ? size * 0.4f : 0f;
@@ -306,6 +334,75 @@ final class MathTypesetter {
         }
         radicand.x = box.signX + signWidth + size * 0.05f;
         box.width = radicand.x + radicand.width + size * 0.1f;
+        return box;
+    }
+
+    /** The cases of a piecewise function stand flush left, the cells of a matrix centered. */
+    private Box layoutGrid(Node node, float size) {
+        Box box = new Box(node, size);
+        int columns = node.columns;
+        int rows = node.children.length / columns;
+        box.children = new Box[node.children.length];
+        float[] widths = new float[columns];
+        for (int i = 0; i < box.children.length; ++i) {
+            box.children[i] = layout(node.children[i], size);
+            widths[i % columns] = Math.max(widths[i % columns], box.children[i].width);
+        }
+        float columnGap = size * 0.7f;
+        // Fractions in neighboring rows of a matrix must not look like one.
+        float rowGap = size * (columns > 1 ? 0.35f : 0.14f);
+        float height = 0f;
+        for (int row = 0; row < rows; ++row) {
+            float ascent = 0f;
+            float descent = 0f;
+            for (int column = 0; column < columns; ++column) {
+                Box cell = box.children[row * columns + column];
+                ascent = Math.max(ascent, cell.ascent);
+                descent = Math.max(descent, cell.descent);
+            }
+            float baseline = height + (row > 0 ? rowGap : 0f) + ascent;
+            float left = 0f;
+            for (int column = 0; column < columns; ++column) {
+                Box cell = box.children[row * columns + column];
+                cell.x = left + (columns > 1 ? (widths[column] - cell.width) / 2f : 0f);
+                cell.y = baseline;
+                left += widths[column] + columnGap;
+            }
+            box.width = left - columnGap;
+            height = baseline + descent;
+        }
+        // Like a fraction, the grid is centered on the axis.
+        float top = -axis(size) - height / 2f;
+        for (Box cell : box.children) cell.y += top;
+        box.ascent = -top;
+        box.descent = height + top;
+        return box;
+    }
+
+    /** A sum or product sign with its bounds, then the terms. */
+    private Box layoutSeries(Node node, float size) {
+        Box box = new Box(node, size);
+        Box sign = layoutLeaf(node.children[0], size * 1.5f);
+        paint.getTextBounds(node.children[0].text, 0, 1, bounds);
+        float signTop = bounds.top;
+        float signBottom = bounds.bottom;
+        float limits = Math.max(minimumSize, size * 0.62f);
+        Box below = layout(node.children[1], limits);
+        Box above = layout(node.children[2], limits);
+        Box terms = layout(node.children[3], size);
+        float clearance = size * 0.06f;
+        float width = Math.max(sign.width, Math.max(below.width, above.width));
+        sign.x = (width - sign.width) / 2f;
+        sign.y = -axis(size) - (signTop + signBottom) / 2f;
+        above.x = (width - above.width) / 2f;
+        above.y = sign.y + signTop - clearance - above.descent;
+        below.x = (width - below.width) / 2f;
+        below.y = sign.y + signBottom + clearance + below.ascent;
+        terms.x = width + size * 0.12f;
+        box.width = terms.x + terms.width;
+        box.ascent = Math.max(terms.ascent, above.ascent - above.y);
+        box.descent = Math.max(terms.descent, below.descent + below.y);
+        box.children = new Box[]{sign, below, above, terms};
         return box;
     }
 

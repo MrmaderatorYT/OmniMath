@@ -22,6 +22,8 @@ public final class MathEngine {
     public static final int KIND_PARAMETRIC = 5;
     public static final int KIND_SURFACE = 6;
     public static final int KIND_INEQUALITY_IMPLICIT = 7;
+    /** A constant such as {@code a=5}: other rows can use it, but there is nothing to draw. */
+    public static final int KIND_DEFINITION = 8;
     public static final int COORDINATE_X = 1;
     public static final int COORDINATE_Y = 1 << 1;
     public static final int COORDINATE_T = 1 << 2;
@@ -34,13 +36,20 @@ public final class MathEngine {
         // Utility class.
     }
 
-    /** Compiles an expression into reusable native bytecode. */
+    /**
+     * Compiles an expression into reusable native bytecode.
+     *
+     * @param definitions rows such as {@code f(x)=x^2} and {@code a=5} whose names the
+     *                    expression may use. Rows that define nothing do no harm.
+     * @throws ExpressionException if the text is not a valid expression
+     */
     @NonNull
-    public static CompiledExpression compile(@NonNull String expression) {
+    public static CompiledExpression compile(
+            @NonNull String expression, @NonNull String... definitions) {
         if (expression == null) {
             throw new NullPointerException("expression");
         }
-        long handle = nativeCreateExpression(expression);
+        long handle = nativeCreateExpression(expression, definitions);
         if (handle == 0L) {
             String error = nativeGetLastError(0L);
             throw new IllegalArgumentException(
@@ -135,10 +144,11 @@ public final class MathEngine {
                 expectedCancellationEpoch = cancellationEpoch;
             }
             return generatePointsAtEpoch(
-                    xMin, xMax, yMin, yMax, resolution, expectedCancellationEpoch,
+                    xMin, xMax, yMin, yMax, resolution, 0.0, expectedCancellationEpoch,
                     null, useDegrees);
         }
 
+        /** {@code aspect} is height by width on the screen; 0 stands for equal axes. */
         @NonNull
         float[] generatePointsAtEpoch(
                 double xMin,
@@ -146,6 +156,7 @@ public final class MathEngine {
                 double yMin,
                 double yMax,
                 int resolution,
+                double aspect,
                 long expectedCancellationEpoch,
                 @Nullable double[] parameters,
                 boolean useDegrees) {
@@ -168,6 +179,7 @@ public final class MathEngine {
                         yMin,
                         yMax,
                         resolution,
+                        aspect,
                         parameters,
                         useDegrees);
                 if (points == null) {
@@ -220,6 +232,41 @@ public final class MathEngine {
             }
             try {
                 return nativeEvaluate(handle, x, y, t, parameters, useDegrees, component);
+            } finally {
+                releaseNativeCall();
+            }
+        }
+
+        /**
+         * Evaluates an expression without coordinates the way a calculator does: the rounding
+         * noise left when decimals cancel, as in 0.1+0.2-0.3, is reported as zero.
+         */
+        public double calculate(@Nullable double[] parameters, boolean useDegrees) {
+            long handle;
+            synchronized (handleLock) {
+                handle = requireOpenHandleLocked();
+                ++activeCalls;
+            }
+            try {
+                return nativeCalculate(handle, parameters, useDegrees);
+            } finally {
+                releaseNativeCall();
+            }
+        }
+
+        /**
+         * The result of {@link #calculate} written with fractions, roots, π and e, such as
+         * {@code sqrt(2)/2}, or null if it cannot be. The text is a valid expression.
+         */
+        @Nullable
+        public String calculateExactly(@Nullable double[] parameters, boolean useDegrees) {
+            long handle;
+            synchronized (handleLock) {
+                handle = requireOpenHandleLocked();
+                ++activeCalls;
+            }
+            try {
+                return nativeCalculateExactly(handle, parameters, useDegrees);
             } finally {
                 releaseNativeCall();
             }
@@ -319,7 +366,7 @@ public final class MathEngine {
         }
     }
 
-    private static native long nativeCreateExpression(String expression);
+    private static native long nativeCreateExpression(String expression, String[] definitions);
 
     private static native float[] nativeGeneratePoints(
             long handle,
@@ -329,6 +376,7 @@ public final class MathEngine {
             double yMin,
             double yMax,
             int resolution,
+            double aspect,
             double[] parameters,
             boolean useDegrees);
 
@@ -341,6 +389,12 @@ public final class MathEngine {
     private static native double nativeEvaluate(
             long handle, double x, double y, double t, double[] parameters,
             boolean useDegrees, int component);
+
+    private static native double nativeCalculate(
+            long handle, double[] parameters, boolean useDegrees);
+
+    private static native String nativeCalculateExactly(
+            long handle, double[] parameters, boolean useDegrees);
 
     private static native float[] nativeGenerateSurface(
             long handle, double xMin, double xMax, double yMin, double yMax,

@@ -22,14 +22,15 @@ import java.util.concurrent.*;
 final class ScannerController implements AutoCloseable {
     interface Listener { void onEquations(List<String> sources); }
     private final AppCompatActivity activity;
+    private final Workspace workspace;
     private final Listener listener;
     private final TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Uri> camera;
     private final ActivityResultLauncher<String> gallery;
     private boolean closed;
-    ScannerController(AppCompatActivity activity,Listener listener) {
-        this.activity=activity;this.listener=listener;
+    ScannerController(AppCompatActivity activity,Workspace workspace,Listener listener) {
+        this.activity=activity;this.workspace=workspace;this.listener=listener;
         camera=activity.registerForActivityResult(new ActivityResultContracts.TakePicture(),success-> {
             String source=activity.getPreferences(0).getString("scanner_camera_uri",null);
             activity.getPreferences(0).edit().remove("scanner_camera_uri").apply();
@@ -55,13 +56,13 @@ final class ScannerController implements AutoCloseable {
             try {
                 BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
                 try(InputStream input=activity.getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(input,null,options);}
-                if(options.outWidth<=0||options.outHeight<=0)throw new IOException("Unsupported image");
+                if(options.outWidth<=0||options.outHeight<=0)throw new UserException(R.string.scanner_error_image);
                 options.inSampleSize=1;
                 while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>2400)options.inSampleSize*=2;
                 options.inJustDecodeBounds=false;options.inPreferredConfig=Bitmap.Config.ARGB_8888;
                 Bitmap decoded;
                 try(InputStream input=activity.getContentResolver().openInputStream(uri)){decoded=BitmapFactory.decodeStream(input,null,options);}
-                if(decoded==null)throw new IOException("Cannot decode photo");
+                if(decoded==null)throw new UserException(R.string.scanner_error_image);
                 Matrix rotation=new Matrix();
                 try(InputStream input=activity.getContentResolver().openInputStream(uri)) {
                     int orientation=new ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);
@@ -100,14 +101,14 @@ final class ScannerController implements AutoCloseable {
             Bitmap selected=crop.cropBitmap();dialog.getButton(-1).setEnabled(false);rotate.setEnabled(false);
             recognizer.process(InputImage.fromBitmap(selected,0))
                     .addOnSuccessListener(text->{if(!closed&&active[0]){dialog.dismiss();showReview(normalize(text.getText()));}})
-                    .addOnFailureListener(error->{if(!closed&&active[0]){dialog.getButton(-1).setEnabled(true);rotate.setEnabled(true);showError(error);}})
+                    .addOnFailureListener(error->{if(!closed&&active[0]){dialog.getButton(-1).setEnabled(true);rotate.setEnabled(true);showError(new UserException(R.string.scanner_error_recognition));}})
                     .addOnCompleteListener(task->selected.recycle());
         }));dialog.show();
     }
     static String normalize(String text) {
         return text.replace('−','-').replace('–','-').replace('×','*').replace('÷','/')
                 .replace("²","^2").replace("³","^3").replace("π","pi").replace("θ","theta")
-                .replace("≤","<=").replace("≥",">=").replace("√","sqrt");
+                .replace("≤","<=").replace("≥",">=").replace("√","sqrt ");
     }
     private void showReview(String source) {
         TextInputLayout layout=new TextInputLayout(activity);layout.setHint(activity.getString(R.string.scanner_review));
@@ -119,19 +120,19 @@ final class ScannerController implements AutoCloseable {
         dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v-> {
             List<String> expressions=new ArrayList<>();
             String text=input.getText()==null?"":input.getText().toString();
+            for(String line:text.split("[\\r\\n;]+"))if(!line.trim().isEmpty())expressions.add(line.trim());
+            // An equation may use what the functions on screen or the other lines define.
+            ProjectDefinitions definitions=workspace.definitions().with(expressions);
             try {
-                for(String line:text.split("[\\r\\n;]+")) {
-                    String expression=line.trim();if(expression.isEmpty())continue;
-                    try(MathEngine.CompiledExpression compiled=MathEngine.compile(expression)){expressions.add(compiled.getSource());}
-                }
-                if(expressions.isEmpty())throw new IllegalArgumentException("No equation found");
+                if(expressions.isEmpty())throw new UserException(R.string.scanner_error_empty);
+                for(String expression:expressions)definitions.expression(expression).compile().close();
                 listener.onEquations(expressions);dialog.dismiss();
-            } catch(RuntimeException error){layout.setError(error.getMessage());}
+            } catch(RuntimeException error){layout.setError(ErrorText.describe(activity,error));}
         }));dialog.show();
     }
     private void showError(Exception error) {
         if(!closed&&!activity.isFinishing())new MaterialAlertDialogBuilder(activity).setTitle(R.string.scanner_title)
-                .setMessage(error.getMessage()).setPositiveButton(android.R.string.ok,null).show();
+                .setMessage(ErrorText.describe(activity,error)).setPositiveButton(android.R.string.ok,null).show();
     }
     @Override public void close(){closed=true;recognizer.close();worker.shutdownNow();}
 }

@@ -4,8 +4,10 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.text.Editable;
 import android.util.AttributeSet;
 import android.view.ActionMode;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -46,6 +48,8 @@ public final class MathEditText extends TextInputEditText {
 
     /** Null while the superclass constructor runs and already calls the hooks below. */
     @Nullable private MathTypesetter typesetter;
+    private int functions;
+    private String placeholder = "";
     private float scrollOffset;
     private boolean revealCaret = true;
     private boolean caretOn = true;
@@ -79,7 +83,7 @@ public final class MathEditText extends TextInputEditText {
         density = getResources().getDisplayMetrics().density;
         touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         accentColor = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorPrimary, 0xFF3F51B5);
+                androidx.appcompat.R.attr.colorPrimary, 0xFF3F51B5);
         slotColor = MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOutline, 0xFF777777);
         // The platform caret and its handle follow the hidden plain-text layout, which no
@@ -87,7 +91,44 @@ public final class MathEditText extends TextInputEditText {
         setCursorVisible(false);
         setLongClickable(false);
         typesetter = new MathTypesetter(getTextSize() * 1.15f);
-        typesetter.setSource(getText() == null ? "" : getText());
+        typesetter.setSource(getText() == null ? "" : getText(), functions);
+    }
+
+    /** Tells which letters are functions, see {@link ProjectDefinitions#functionMask}. */
+    void setFunctions(int mask) {
+        if (mask == functions) return;
+        functions = mask;
+        typesetter.setSource(getText() == null ? "" : getText(), functions);
+        requestLayout();
+        invalidate();
+    }
+
+    /** What to show in an empty field without the focus. */
+    void setPlaceholder(@NonNull String text) {
+        placeholder = text;
+        invalidate();
+    }
+
+    /** Types a key of a keypad in the place of the selection. */
+    void insert(@NonNull String token) {
+        Editable text = getText();
+        if (text == null) return;
+        // Without a selection there is no caret yet, and typing goes to the end.
+        int start = getSelectionStart() < 0 ? text.length()
+                : Math.min(getSelectionStart(), getSelectionEnd());
+        int end = Math.max(start, Math.max(getSelectionStart(), getSelectionEnd()));
+        text.replace(start, end, token);
+        setSelection(Math.min(start + token.length(), length()));
+    }
+
+    /** Deletes the selection or what is drawn as one unit before the caret, such as "sin(". */
+    void deleteBackward() {
+        Editable text = getText();
+        if (text == null) return;
+        int start = getSelectionStart() < 0 ? text.length()
+                : Math.min(getSelectionStart(), getSelectionEnd());
+        int end = Math.max(start, Math.max(getSelectionStart(), getSelectionEnd()));
+        text.delete(start == end ? MathFormula.deletionStart(text, start) : start, end);
     }
 
     // ---------------------------------------------------------------------------------------
@@ -98,7 +139,7 @@ public final class MathEditText extends TextInputEditText {
                                  int lengthAfter) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter);
         if (typesetter == null) return;
-        typesetter.setSource(text);
+        typesetter.setSource(text, functions);
         requestLayout();
         restartBlink();
     }
@@ -175,6 +216,15 @@ public final class MathEditText extends TextInputEditText {
         return Math.max(0, getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight());
     }
 
+    /** Where the formula begins. One that fits may be centered. */
+    private float formulaLeft() {
+        float margin = 2f * density;
+        boolean centered = (getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK)
+                == Gravity.CENTER_HORIZONTAL;
+        float free = contentWidth() - typesetter.getWidth();
+        return contentLeft() - scrollOffset + (centered ? Math.max(margin, free / 2f) : margin);
+    }
+
     private float formulaBaseline() {
         float top = getCompoundPaddingTop();
         float bottom = getHeight() - getCompoundPaddingBottom();
@@ -206,7 +256,7 @@ public final class MathEditText extends TextInputEditText {
         revealCaret = false;
         scrollOffset = Math.max(0f, Math.min(maximumScroll(), scrollOffset));
 
-        float originX = contentLeft() + 2f * density - scrollOffset;
+        float originX = formulaLeft();
         float baseline = formulaBaseline();
         int save = canvas.save();
         canvas.clipRect(contentLeft(), 0f, contentLeft() + available, getHeight());
@@ -223,6 +273,13 @@ public final class MathEditText extends TextInputEditText {
                     baseline + typesetter.getDescent(), overlayPaint);
         }
 
+        if (length() == 0 && !isFocused()) {
+            overlayPaint.setStyle(Paint.Style.FILL);
+            overlayPaint.setColor(slotColor);
+            overlayPaint.setTextSize(getTextSize());
+            canvas.drawText(placeholder, originX + typesetter.getWidth() / 2f
+                    - overlayPaint.measureText(placeholder) / 2f, baseline, overlayPaint);
+        }
         typesetter.setActiveSlot(editing && selectionStart == selectionEnd ? selectionStart : -1);
         typesetter.draw(canvas, originX, baseline, getCurrentTextColor(), slotColor, accentColor);
 
@@ -296,8 +353,7 @@ public final class MathEditText extends TextInputEditText {
     /** The source offset drawn nearest to a point of this view. */
     int offsetAt(float x, float y) {
         if (typesetter == null) return 0;
-        float originX = contentLeft() + 2f * density - scrollOffset;
-        return typesetter.offsetAt(x - originX, y - formulaBaseline());
+        return typesetter.offsetAt(x - formulaLeft(), y - formulaBaseline());
     }
 
     private void placeCaret(float x, float y) {

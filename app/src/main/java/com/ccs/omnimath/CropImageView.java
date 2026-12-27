@@ -13,7 +13,7 @@ final class CropImageView extends View {
     private final RectF box=new RectF();
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int corner=-1;
-    CropImageView(Context context){super(context);setContentDescription("Drag the four corners to crop the equation");}
+    CropImageView(Context context){super(context);setContentDescription(context.getString(R.string.crop_content_description));}
     void setImage(Bitmap bitmap){image=bitmap;crop.set(0,0,bitmap.getWidth(),bitmap.getHeight());invalidate();}
     Bitmap cropBitmap() {
         int left=Math.max(0,(int)crop.left),top=Math.max(0,(int)crop.top);

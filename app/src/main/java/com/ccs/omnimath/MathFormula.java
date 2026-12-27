@@ -32,6 +32,10 @@ final class MathFormula {
     static final int ROOT = 4;
     /** Children: opening delimiter, content row, closing delimiter. */
     static final int DELIMITED = 5;
+    /** Children: the cells, row by row. The cases of a piecewise function or a matrix. */
+    static final int GRID = 6;
+    /** Children: the sign of a sum or product, what stands below it, above it and after it. */
+    static final int SERIES = 7;
 
     static final int NUMBER = 0;
     static final int VARIABLE = 1;
@@ -49,14 +53,16 @@ final class MathFormula {
             "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
             "acosh", "atanh", "sqrt", "cbrt", "abs", "exp", "exp2", "ln", "log", "log2",
             "log10", "floor", "ceil", "round", "trunc", "sign", "sgn", "sec", "csc", "cot",
-            "deg", "rad", "gamma"));
+            "deg", "rad", "gamma", "arcsin", "arccos", "arctan", "arctg", "tg", "ctg", "lg"));
     private static final Set<String> FUNCTIONS = new HashSet<>(Arrays.asList(
-            "atan2", "min", "max", "pow", "mod", "hypot", "clamp", "root"));
+            "atan2", "min", "max", "pow", "mod", "hypot", "clamp", "root", "ncr", "npr",
+            "sum", "prod"));
     private static final Set<String> WORD_SYMBOLS = new HashSet<>(Arrays.asList(
-            "pi", "tau", "theta", "phi"));
+            "pi", "tau", "theta", "phi", "ans"));
     private static final Set<String> LATEX_COMMANDS = new HashSet<>(Arrays.asList(
             "sin", "cos", "tan", "sinh", "cosh", "tanh", "sec", "csc", "cot", "exp", "ln",
-            "log", "min", "max", "deg"));
+            "log", "min", "max", "deg", "arcsin", "arccos", "arctan", "lg"));
+    private static final int LONGEST_NAME = 6;
 
     static {
         FUNCTIONS.addAll(UNARY_FUNCTIONS);
@@ -74,10 +80,18 @@ final class MathFormula {
         final boolean ghost;
         /** An empty row that is a place to type into and is drawn as a box. */
         final boolean slot;
+        /** Grids only. */
+        final int columns;
         final Node[] children;
 
         private Node(int type, int start, int end, String text, int style, boolean ghost,
                      boolean slot, Node[] children) {
+            this(type, start, end, text, style, ghost, slot, 0, children);
+        }
+
+        private Node(int type, int start, int end, String text, int style, boolean ghost,
+                     boolean slot, int columns, Node[] children) {
+            this.columns = columns;
             this.type = type;
             this.start = start;
             this.end = end;
@@ -95,16 +109,53 @@ final class MathFormula {
 
     private MathFormula() {}
 
+    /**
+     * Parses the text of a row. {@code functions} is a mask of the letters that are functions,
+     * see {@link ProjectDefinitions#functionMask}: it tells 2/f(x) from the fraction 2/f times x.
+     */
     @NonNull
-    static Node parse(@NonNull CharSequence source) {
-        return new Parser(source.toString()).parseAll();
+    static Node parse(@NonNull CharSequence source, int functions) {
+        return new Parser(source.toString(), functions).parseAll();
+    }
+
+    /** A matrix in parentheses. The cells are expressions, given row by row. */
+    @NonNull
+    static Node matrix(@NonNull List<String> cells, int columns) {
+        Node[] nodes = new Node[cells.size()];
+        for (int i = 0; i < nodes.length; ++i) nodes[i] = parse(cells.get(i), 0);
+        Node grid = new Node(GRID, 0, 0, null, 0, false, false, columns, nodes);
+        return new Node(DELIMITED, 0, 0, null, 0, false, false,
+                new Node[]{glyph("(", DELIMITER), grid, glyph(")", DELIMITER)});
+    }
+
+    /** A sign such as ≈ to put between formulas. */
+    @NonNull
+    static Node relation(@NonNull String sign) {
+        return glyph(sign, RELATION);
+    }
+
+    /** An upright name such as "det". */
+    @NonNull
+    static Node functionName(@NonNull String name) {
+        return glyph(name, FUNCTION);
+    }
+
+    /** Several formulas side by side. */
+    @NonNull
+    static Node join(@NonNull Node... parts) {
+        return row(0, 0, Arrays.asList(parts), false);
     }
 
     /** LaTeX for the formula as it is typeset. Empty slots become {@code \square}. */
     @NonNull
     static String toLatex(@NonNull CharSequence source) {
+        return toLatex(parse(source, 0));
+    }
+
+    @NonNull
+    static String toLatex(@NonNull Node formula) {
         StringBuilder out = new StringBuilder();
-        appendLatex(parse(source), out);
+        appendLatex(formula, out);
         return out.toString().trim();
     }
 
@@ -115,17 +166,216 @@ final class MathFormula {
      */
     static int deletionStart(@NonNull CharSequence text, int caret) {
         if (caret <= 0) return 0;
-        int end = text.charAt(caret - 1) == '(' ? caret - 1 : caret;
+        boolean parenthesis = text.charAt(caret - 1) == '(';
+        int end = parenthesis ? caret - 1 : caret;
         int start = end;
         while (start > 0 && isWordChar(text.charAt(start - 1))) --start;
         while (start < end && !isAsciiLetter(text.charAt(start))) ++start;
         if (start < end) {
             String word = text.subSequence(start, end).toString().toLowerCase(Locale.ROOT);
+            // In "xsin(" only the function belongs to the parenthesis.
+            for (int length = firstFactorLength(word, parenthesis); length < word.length();
+                    length = firstFactorLength(word, parenthesis)) {
+                start += length;
+                word = word.substring(length);
+            }
             if (FUNCTIONS.contains(word) || (end == caret && WORD_SYMBOLS.contains(word))) {
                 return start;
             }
         }
         return Character.offsetByCodePoints(text, caret, -1);
+    }
+
+    /** Letters without a meaning of their own, as masks with {@code a} in bit 0. */
+    static final class Names {
+        /** Each of these is a slider unless a row defines it. */
+        int letters;
+        /** Letters with a prime, which must be functions, as in {@code f'(x)}. */
+        int primed;
+    }
+
+    /**
+     * The letters an expression uses. Coordinates, {@code e}, the index of a sum inside it and
+     * {@code argument}, if there is one, are not among them. Works for unfinished input as well.
+     */
+    @NonNull
+    static Names namesIn(@NonNull CharSequence source, char argument) {
+        Names names = new Names();
+        List<Token> tokens = tokenize(source.toString());
+        collectNames(tokens, 0, tokens.size(), argument == 0 ? 0 : bitOf(argument), names);
+        return names;
+    }
+
+    private static int bitOf(char letter) {
+        return 1 << (letter - 'a');
+    }
+
+    private static void collectNames(
+            List<Token> tokens, int from, int to, int bound, Names names) {
+        for (int i = from; i < to; ++i) {
+            Token token = tokens.get(i);
+            if (token.type != T_IDENTIFIER) continue;
+            if (isSeries(token.text)) {
+                Series series = new Series(tokens, i, to);
+                if (series.index != 0) {
+                    // The bounds are outside of the sum: there the letter means what it means
+                    // everywhere else.
+                    collectNames(tokens, i + 3, series.body, bound, names);
+                    collectNames(tokens, series.body, series.end, bound | bitOf(series.index),
+                            names);
+                    i = series.end - 1;
+                }
+                continue;
+            }
+            if (token.text.length() != 1) continue;
+            char name = token.text.charAt(0);
+            if (name < 'a' || name > 'z' || "xyte".indexOf(name) >= 0) continue;
+            if ((bound & bitOf(name)) != 0) continue;
+            if (i + 1 < to && isPrime(tokens.get(i + 1))) names.primed |= bitOf(name);
+            else names.letters |= bitOf(name);
+        }
+    }
+
+    private static boolean isSeries(String name) {
+        return name.equals("sum") || name.equals("prod");
+    }
+
+    private static boolean isPrime(Token token) {
+        return token.type == T_SYMBOL && (token.text.equals("'") || token.text.equals("\""));
+    }
+
+    /** Where the parts of {@code sum(n,1,10,n^2)} are, as far as they have been typed. */
+    private static final class Series {
+        /** The letter that counts, or 0 if there is none yet. */
+        final char index;
+        /** The token after the third comma, or {@link #end} if there is no such comma. */
+        final int body;
+        /** The closing parenthesis, or where the tokens end. */
+        final int end;
+        /** All three commas have been typed. */
+        final boolean complete;
+
+        /** {@code name} is the position of the token "sum" or "prod". */
+        Series(List<Token> tokens, int name, int to) {
+            int position = name + 1;
+            if (position >= to || !tokens.get(position).text.equals("(")) {
+                index = 0;
+                body = end = position;
+                complete = false;
+                return;
+            }
+            int commas = 0;
+            int firstComma = -1;
+            int bodyStart = -1;
+            int depth = 0;
+            for (++position; position < to; ++position) {
+                Token token = tokens.get(position);
+                if (token.type != T_SYMBOL) continue;
+                if (token.text.equals("(") || token.text.equals("{")) {
+                    ++depth;
+                } else if (token.text.equals(")") || token.text.equals("}")) {
+                    if (depth-- == 0) break;
+                } else if (token.text.equals(",") && depth == 0) {
+                    if (commas == 0) firstComma = position;
+                    if (++commas == 3) bodyStart = position + 1;
+                }
+            }
+            end = position;
+            complete = bodyStart >= 0;
+            body = complete ? bodyStart : end;
+            Token first = name + 2 < to ? tokens.get(name + 2) : null;
+            boolean named = first != null && first.type == T_IDENTIFIER
+                    && first.text.length() == 1 && (firstComma < 0 ? end : firstComma) == name + 3;
+            char letter = named ? first.text.charAt(0) : 0;
+            index = letter >= 'a' && letter <= 'z' ? letter : 0;
+        }
+    }
+
+    /** Whether the expression reads x, y, t or theta. */
+    static boolean usesCoordinates(@NonNull String source) {
+        for (Token token : tokenize(source)) {
+            // The engine stops reading here as well.
+            if (token.type == T_UNKNOWN) return false;
+            if (token.type == T_IDENTIFIER && (token.text.equals("x") || token.text.equals("y")
+                    || token.text.equals("t") || token.text.equals("theta"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Replaces every {@code variable} that stands for a coordinate or an argument, including
+     * the x in {@code 2x} or {@code axsin(x)}, but not letters of names such as {@code exp}.
+     * One that already has its own parentheses does not get a second pair.
+     */
+    @NonNull
+    static String replaceVariable(
+            @NonNull String source, char variable, @NonNull String replacement) {
+        List<Token> tokens = tokenize(source);
+        String name = String.valueOf(variable);
+        StringBuilder out = new StringBuilder();
+        int copied = 0;
+        for (int i = 0; i < tokens.size(); ++i) {
+            Token token = tokens.get(i);
+            if (token.type != T_IDENTIFIER || !token.text.equals(name)) continue;
+            boolean enclosed = i > 0 && tokens.get(i - 1).text.equals("(")
+                    && tokens.get(i + 1).text.equals(")");
+            out.append(source, copied, token.start);
+            out.append(enclosed ? replacement : "(" + replacement + ")");
+            copied = token.end;
+        }
+        return out.append(source, copied, source.length()).toString();
+    }
+
+    /** Whether a letter is used on its own, whatever it means there. */
+    static boolean usesLetter(@NonNull String source, char letter) {
+        for (Token token : tokenize(source)) {
+            if (token.type == T_IDENTIFIER && token.text.length() == 1
+                    && token.text.charAt(0) == letter) return true;
+        }
+        return false;
+    }
+
+    /**
+     * How many leading characters of an identifier run form its first factor: {@code ax} is
+     * {@code a·x} and {@code xsin} is {@code x·sin}. The same rule as in GraphEngine.cpp,
+     * where the reasons for its limits are explained.
+     */
+    private static int firstFactorLength(String word, boolean beforeParenthesis) {
+        if (word.length() <= 1 || FUNCTIONS.contains(word) || WORD_SYMBOLS.contains(word)) {
+            return word.length();
+        }
+        int first = 0;
+        int letters = 0;
+        boolean endsWithLetter = false;
+        for (int index = 0; index < word.length(); ) {
+            int length = 0;
+            boolean function = false;
+            for (int size = Math.min(LONGEST_NAME, word.length() - index); size >= 2; --size) {
+                String part = word.substring(index, index + size);
+                function = FUNCTIONS.contains(part);
+                if (function || WORD_SYMBOLS.contains(part)) {
+                    length = size;
+                    break;
+                }
+            }
+            if (function && index + length != word.length()) return word.length();
+            endsWithLetter = length == 0;
+            if (length == 0) {
+                if (!isAsciiLetter(word.charAt(index))) return word.length();
+                length = 1;
+                ++letters;
+            }
+            if (index == 0) first = length;
+            index += length;
+        }
+        return letters > (beforeParenthesis && endsWithLetter ? 2 : 3) ? word.length() : first;
+    }
+
+    static boolean isSpace(char c) {
+        return Character.isWhitespace(c) || c == '\u00a0' || c == '\u2007' || c == '\u202f'
+                || c == '\u2061';
     }
 
     private static boolean isAsciiLetter(char c) {
@@ -170,8 +420,7 @@ final class MathFormula {
         int i = 0;
         while (i < length) {
             char c = source.charAt(i);
-            if (Character.isWhitespace(c) || c == '\u00a0' || c == '\u2007' || c == '\u202f'
-                    || c == '\u2061') {
+            if (isSpace(c)) {
                 ++i;
                 continue;
             }
@@ -197,8 +446,12 @@ final class MathFormula {
             if (isAsciiLetter(c) || c == '_') {
                 int j = i + 1;
                 while (j < length && isWordChar(source.charAt(j))) ++j;
-                tokens.add(new Token(T_IDENTIFIER,
-                        source.substring(i, j).toLowerCase(Locale.ROOT), i, j));
+                int next = j;
+                while (next < length && isSpace(source.charAt(next))) ++next;
+                String word = source.substring(i, j).toLowerCase(Locale.ROOT);
+                // The rest of the run becomes the next token.
+                j = i + firstFactorLength(word, next < length && source.charAt(next) == '(');
+                tokens.add(new Token(T_IDENTIFIER, word.substring(0, j - i), i, j));
                 i = j;
                 continue;
             }
@@ -211,8 +464,15 @@ final class MathFormula {
             String identifier = null;
             switch (c) {
                 case '+': case '-': case '*': case '/': case '%': case '^': case '!':
-                case '(': case ')': case ',': case '=': case '<': case '>': case '{': case '}':
+                case '|': case '(': case ')': case ',': case '=': case '<': case '>': case '{': case '}':
+                case ':': case '\'': case '"':
                     symbol = String.valueOf(c);
+                    break;
+                case '\u2019': case '\u02bc': case '\u2032':
+                    symbol = "'";
+                    break;
+                case '\u201d': case '\u2033':
+                    symbol = "\"";
                     break;
                 case '\u00d7': case '\u00b7': case '\u22c5':
                     symbol = "*";
@@ -243,6 +503,12 @@ final class MathFormula {
                     break;
                 case '\u221a':
                     identifier = "sqrt";
+                    break;
+                case '\u2211': case '\u03a3':
+                    identifier = "sum";
+                    break;
+                case '\u220f':
+                    identifier = "prod";
                     break;
                 default:
                     break;
@@ -290,16 +556,20 @@ final class MathFormula {
     private static final class Parser {
         private final String source;
         private final List<Token> tokens;
+        private final int functions;
         private int position;
         private int groupDepth;
+        /** Absolute value bars opened in the current group and not closed yet. */
+        private int openBars;
 
-        Parser(String source) {
+        Parser(String source, int functions) {
             this.source = source;
+            this.functions = functions;
             this.tokens = tokenize(source);
         }
 
         Node parseAll() {
-            return parseRow(0);
+            return parseRow(0, false);
         }
 
         private Token peek() {
@@ -311,8 +581,11 @@ final class MathFormula {
             return token.type == T_SYMBOL && token.text.equals(symbol);
         }
 
-        /** Parses up to the closing delimiter of the enclosing group, or to the end. */
-        private Node parseRow(int start) {
+        /**
+         * Parses up to the closing delimiter of the enclosing group, or to the end. A part is
+         * one of several between commas and ends at the next one.
+         */
+        private Node parseRow(int start, boolean part) {
             List<Node> out = new ArrayList<>();
             while (true) {
                 Token token = peek();
@@ -335,8 +608,9 @@ final class MathFormula {
                         ++position;
                         continue;
                     }
-                    if (text.equals(",")) {
-                        out.add(leaf(token, ",", PUNCTUATION));
+                    if (text.equals(",") && part) break;
+                    if (text.equals(",") || text.equals(":")) {
+                        out.add(leaf(token, text, PUNCTUATION));
                         ++position;
                         continue;
                     }
@@ -429,6 +703,8 @@ final class MathFormula {
         private boolean beginsImplicitFactor() {
             Token token = peek();
             if (token.type == T_IDENTIFIER || at("(")) return true;
+            // After an operand a bar closes |…| if one is open, otherwise it starts a factor.
+            if (at("|")) return openBars == 0;
             if (token.type != T_NUMBER || position == 0) return false;
             // The engine accepts (x+1)2 but not the likely typo "2 3".
             Token previous = tokens.get(position - 1);
@@ -488,27 +764,131 @@ final class MathFormula {
             }
             if (token.type == T_IDENTIFIER) return parseIdentifier();
             if (at("(")) return parseGroup("(", ")");
-            if (at("{")) return parseGroup("{", "}");
+            if (at("{")) return isPiecewise() ? parseCases() : parseGroup("{", "}");
+            if (at("|")) return parseBars();
             return null;
+        }
+
+        private Node parseBars() {
+            Token opening = peek();
+            ++position;
+            ++openBars;
+            List<Node> inner = new ArrayList<>();
+            parseAdditive(inner);
+            --openBars;
+            Node openLeaf = leaf(opening, "|", DELIMITER);
+            if (at("|")) {
+                Token closing = peek();
+                ++position;
+                return new Node(DELIMITED, opening.start, closing.end, null, 0, false, false,
+                        new Node[]{openLeaf, row(opening.end, closing.start, inner, false),
+                                leaf(closing, "|", DELIMITER)});
+            }
+            int end = Math.max(opening.end, peek().start);
+            Node hint = new Node(LEAF, end, end, "|", DELIMITER, true, false, NO_CHILDREN);
+            return new Node(DELIMITED, opening.start, end, null, 0, false, false,
+                    new Node[]{openLeaf, row(opening.end, end, inner, false), hint});
         }
 
         private Node parseGroup(String open, String close) {
             Token opening = peek();
             ++position;
             ++groupDepth;
-            Node content = parseRow(opening.end);
+            int outerBars = openBars;
+            openBars = 0;
+            Node content = parseRow(opening.end, false);
+            openBars = outerBars;
             --groupDepth;
-            Node openLeaf = leaf(opening, open, DELIMITER);
+            return delimited(leaf(opening, open, DELIMITER), content, close);
+        }
+
+        /** Encloses content that has been parsed up to its closing delimiter, if there is one. */
+        private Node delimited(Node openLeaf, Node content, String close) {
+            int start = openLeaf.end > openLeaf.start ? openLeaf.start : content.start;
             if (at(close)) {
                 Token closing = peek();
                 ++position;
-                return new Node(DELIMITED, opening.start, closing.end, null, 0, false, false,
-                        new Node[]{openLeaf, content, leaf(closing, close, DELIMITER)});
+                // The brace of a piecewise function stands on the left only.
+                String glyph = content.type == GRID ? " " : close;
+                return new Node(DELIMITED, start, closing.end, null, 0, false, false,
+                        new Node[]{openLeaf, content, leaf(closing, glyph, DELIMITER)});
             }
             Node hint = new Node(LEAF, content.end, content.end, close, DELIMITER, true, false,
                     NO_CHILDREN);
-            return new Node(DELIMITED, opening.start, content.end, null, 0, false, false,
+            return new Node(DELIMITED, start, content.end, null, 0, false, false,
                     new Node[]{openLeaf, content, hint});
+        }
+
+        /** {x<0: -x, x^2} is a piecewise function, {x>0} a restriction. */
+        private boolean isPiecewise() {
+            int depth = 0;
+            for (int i = position + 1; i < tokens.size(); ++i) {
+                Token token = tokens.get(i);
+                if (token.type != T_SYMBOL) continue;
+                if (token.text.equals("(") || token.text.equals("{")) ++depth;
+                else if (token.text.equals(")") || token.text.equals("}")) --depth;
+                else if (token.text.equals(":") && depth == 0) return true;
+                if (depth < 0) return false;
+            }
+            return false;
+        }
+
+        /** The cases stand below each other, so the commas between them are not drawn. */
+        private Node parseCases() {
+            Token opening = peek();
+            ++groupDepth;
+            int outerBars = openBars;
+            openBars = 0;
+            List<Node> cases = new ArrayList<>();
+            do {
+                int start = peek().end;
+                ++position;
+                cases.add(filled(parseRow(start, true)));
+            } while (at(","));
+            openBars = outerBars;
+            --groupDepth;
+            Node grid = new Node(GRID, opening.end, cases.get(cases.size() - 1).end, null, 0,
+                    false, false, 1, cases.toArray(new Node[0]));
+            return delimited(leaf(opening, "{", DELIMITER), grid, "}");
+        }
+
+        /** {@code sum(n,1,10,n^2)} with all four parts begun. */
+        private Node parseSeries(Token name) {
+            ++groupDepth;
+            int outerBars = openBars;
+            openBars = 0;
+            Node[] parts = new Node[4];
+            for (int i = 0; i < parts.length; ++i) {
+                int start = peek().end;
+                if (peek().type != T_END) ++position;
+                parts[i] = filled(parseRow(start, i < 3));
+            }
+            openBars = outerBars;
+            --groupDepth;
+            // Nested, not merged: the end of the index and the start of the bound are places
+            // for the caret on either side of the equals sign.
+            Node below = new Node(ROW, parts[0].start, parts[1].end, null, 0, false, false,
+                    new Node[]{parts[0], glyph("=", PLAIN), parts[1]});
+            Node group = delimited(glyph("(", DELIMITER), parts[3], ")");
+            Node sign = glyph(name.text.equals("sum") ? "\u2211" : "\u220f", OPERATOR);
+            return new Node(SERIES, name.start, group.end, null, 0, false, false,
+                    new Node[]{sign, below, parts[2], group});
+        }
+
+        /** What follows the name of a function belongs to it: {@code f(x)}, {@code f'(x)}. */
+        private Node parseApplication(Token name) {
+            List<Node> parts = new ArrayList<>();
+            parts.add(leaf(name, source.substring(name.start, name.end), VARIABLE));
+            while (isPrime(peek())) {
+                Token prime = peek();
+                parts.add(leaf(prime, prime.text.equals("'") ? "\u2032" : "\u2033", PUNCTUATION));
+                ++position;
+            }
+            char letter = name.text.charAt(0);
+            boolean function = parts.size() > 1 || (functions & bitOf(letter)) != 0;
+            if (function && at("(")) parts.add(parseGroup("(", ")"));
+            Node last = parts.get(parts.size() - 1);
+            return parts.size() == 1 ? last : row(name.start, last.end, parts, false);
         }
 
         private Node parseIdentifier() {
@@ -520,11 +900,14 @@ final class MathFormula {
                 case "tau": return leaf(token, "\u03c4", VARIABLE);
                 case "theta": return leaf(token, "\u03b8", VARIABLE);
                 case "phi": return leaf(token, "\u03c6", VARIABLE);
+                case "ans": return leaf(token, "Ans", PLAIN);
                 default: break;
             }
-            if (name.length() == 1 && name.charAt(0) != '_') {
-                return leaf(token, source.substring(token.start, token.end), VARIABLE);
+            if (name.length() == 1 && name.charAt(0) != '_') return parseApplication(token);
+            if (isSeries(name) && new Series(tokens, position - 1, tokens.size()).complete) {
+                return parseSeries(token);
             }
+            if (at("^") && UNARY_FUNCTIONS.contains(name)) return parseFunctionPower(token);
             if (at("(") && FUNCTIONS.contains(name)) {
                 Node group = parseGroup("(", ")");
                 Node content = group.children[1];
@@ -554,7 +937,8 @@ final class MathFormula {
             }
             if (!at("(") && UNARY_FUNCTIONS.contains(name)) {
                 // Calculator shorthand the engine also accepts: "sin x", "√x".
-                Node argument = parseUnary();
+                boolean radical = name.equals("sqrt") || name.equals("cbrt");
+                Node argument = radical ? parseUnary() : parseBareArgument();
                 int end = argument == null ? token.end : argument.end;
                 Node radicand = argument == null ? emptySlot(token.end) : slot(argument);
                 if (name.equals("sqrt")) return root(token.start, end, radicand, null);
@@ -566,6 +950,54 @@ final class MathFormula {
                 return row(token.start, end, Arrays.asList(label, argument), false);
             }
             return leaf(token, source.substring(token.start, token.end), PLAIN);
+        }
+
+        /** The operand of "sin 2x": like the engine, it takes the whole simple product. */
+        @Nullable
+        private Node parseBareArgument() {
+            Node first = parseUnary();
+            if (first == null) return null;
+            List<Node> factors = new ArrayList<>();
+            factors.add(first);
+            while (true) {
+                Token token = peek();
+                boolean variable = token.type == T_IDENTIFIER && (token.text.length() == 1
+                        ? token.text.charAt(0) != '_' : WORD_SYMBOLS.contains(token.text));
+                boolean group = at("(") && factors.size() == 1
+                        && tokens.get(position - 1).type == T_NUMBER;
+                if (!variable && !group) break;
+                factors.add(parsePower());
+            }
+            return factors.size() == 1 ? first
+                    : row(first.start, factors.get(factors.size() - 1).end, factors, false);
+        }
+
+        /** {@code sin^2(x)}: the exponent sits on the name, before the argument. */
+        private Node parseFunctionPower(Token name) {
+            Token caret = peek();
+            ++position;
+            Node sign = null;
+            if (at("-")) {
+                sign = leaf(peek(), "\u2212", SIGN);
+                ++position;
+            }
+            Token token = peek();
+            boolean starts = token.type == T_NUMBER || at("(") || (token.type == T_IDENTIFIER
+                    && (token.text.length() == 1 || WORD_SYMBOLS.contains(token.text)));
+            Node value = starts ? parsePrimary() : null;
+            Node exponent;
+            if (value == null) {
+                exponent = sign == null ? emptySlot(caret.end) : slot(sign);
+            } else {
+                exponent = sign == null ? slot(value)
+                        : row(sign.start, value.end, Arrays.asList(sign, value), false);
+            }
+            Node power = new Node(POWER, name.start, exponent.end, null, 0, false, false,
+                    new Node[]{leaf(name, functionLabel(name.text), FUNCTION), exponent});
+            if (value == null) return power;
+            Node argument = at("(") ? parseGroup("(", ")") : parseBareArgument();
+            return argument == null ? power
+                    : row(name.start, argument.end, Arrays.asList(power, argument), false);
         }
 
         /** {@code abs(…)} and friends: the name and its parenthesis become one delimiter. */
@@ -612,6 +1044,15 @@ final class MathFormula {
     /** A drawn glyph with no characters of its own, such as the 3 of a cube root. */
     private static Node rootIndex(Token name, String text) {
         return new Node(LEAF, name.start, name.start, text, NUMBER, false, false, NO_CHILDREN);
+    }
+
+    /** A drawn glyph without a place in the source. */
+    private static Node glyph(String text, int style) {
+        return new Node(LEAF, 0, 0, text, style, false, false, NO_CHILDREN);
+    }
+
+    private static Node filled(Node row) {
+        return row.children.length == 0 ? emptySlot(row.start) : row;
     }
 
     private static Node emptySlot(int offset) {
@@ -663,6 +1104,8 @@ final class MathFormula {
         switch (name) {
             case "log2": return "log\u2082";
             case "log10": return "log\u2081\u2080";
+            case "ncr": return "nCr";
+            case "npr": return "nPr";
             default: return name;
         }
     }
@@ -706,6 +1149,22 @@ final class MathFormula {
                 appendLatex(node.children[0], out);
                 out.append('}');
                 break;
+            case GRID:
+                out.append("\\begin{matrix}");
+                for (int i = 0; i < node.children.length; ++i) {
+                    if (i > 0) out.append(i % node.columns == 0 ? "\\\\" : "&");
+                    appendLatex(node.children[i], out);
+                }
+                out.append("\\end{matrix}");
+                break;
+            case SERIES:
+                out.append(node.children[0].text.equals("\u2211") ? "\\sum_{" : "\\prod_{");
+                appendLatex(node.children[1], out);
+                out.append("}^{");
+                appendLatex(node.children[2], out);
+                out.append('}');
+                appendLatex(node.children[3], out);
+                break;
             case DELIMITED:
                 out.append("\\left").append(delimiterLatex(node.children[0].text));
                 appendLatex(node.children[1], out);
@@ -725,6 +1184,7 @@ final class MathFormula {
             case "\u230b": return "\\rfloor ";
             case "\u2308": return "\\lceil ";
             case "\u2309": return "\\rceil ";
+            case " ": return ".";
             default: return text;
         }
     }
@@ -755,6 +1215,11 @@ final class MathFormula {
             case RELATION:
                 if (text.equals("\u2264")) out.append("\\le ");
                 else if (text.equals("\u2265")) out.append("\\ge ");
+                else out.append(text);
+                return;
+            case PUNCTUATION:
+                if (text.equals("\u2032")) out.append('\'');
+                else if (text.equals("\u2033")) out.append("''");
                 else out.append(text);
                 return;
             default:

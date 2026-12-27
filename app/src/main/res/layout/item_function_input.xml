@@ -7,6 +7,8 @@
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
+    <!-- Every row has the same ids, so saved view state would copy the last row into all of them.
+         MainActivity saves the functions itself. -->
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/function_input_layout"
         style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
@@ -15,6 +17,7 @@
         android:layout_weight="1"
         android:layout_margin="@dimen/spacing_small"
         android:hint="@string/function_input_hint"
+        android:saveEnabled="false"
         app:endIconContentDescription="@string/action_plot"
         app:endIconDrawable="@drawable/ic_plot_24"
         app:endIconMode="custom"
@@ -29,6 +32,7 @@
             android:inputType="text|textNoSuggestions"
             android:maxLines="1"
             android:minHeight="@dimen/min_touch_target"
+            android:saveEnabled="false"
             android:selectAllOnFocus="false"
             android:textDirection="ltr"
             tools:ignore="Autofill" />

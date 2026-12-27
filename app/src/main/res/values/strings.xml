@@ -120,9 +120,181 @@
     <string name="scanner_review">Review recognized equations</string>
     <string name="scanner_hint">Drag the crop corners around a printed equation. Review fractions and powers before plotting.</string>
     <string name="apply">Apply</string>
-    <string name="delete_project">Delete project</string>
     <string name="camera_perspective">Perspective</string>
     <string name="camera_top">Top</string>
     <string name="camera_front">Front</string>
     <string name="camera_side">Side</string>
+
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="function_removed">Function removed</string>
+    <string name="analysis_maximum">Local maximum</string>
+    <string name="analysis_minimum">Local minimum</string>
+    <string name="analysis_zero">Zero</string>
+    <string name="analysis_intersection">Intersection</string>
+    <string name="project_save_action">Save</string>
+    <string name="project_open">Open</string>
+    <string name="project_opened">“%1$s” opened</string>
+    <string name="project_imported">Project imported</string>
+    <string name="project_replace_title">Replace “%1$s”?</string>
+    <string name="project_replace_message">A project with this name already exists. Its content will be lost.</string>
+    <string name="project_replace">Replace</string>
+    <string name="project_delete">Delete</string>
+    <string name="project_delete_title">Delete “%1$s”?</string>
+    <string name="project_delete_message">You will not be able to restore this project.</string>
+    <string name="project_deleted">Project deleted</string>
+    <string name="export_file_success">File exported</string>
+    <string name="animation_min">Minimum</string>
+    <string name="animation_max">Maximum</string>
+    <string name="animation_play">Animate %1$s</string>
+    <string name="animation_pause">Pause %1$s</string>
+    <string name="axis_min">%1$s minimum</string>
+    <string name="axis_max">%1$s maximum</string>
+    <string name="study_no_function">Add a function such as y=x^2 first</string>
+    <string name="study_note">These are numerical approximations.</string>
+    <string name="study_undefined">undefined</string>
+    <string name="surface_content_description">3D graphs. Drag to rotate and pinch to zoom.</string>
+    <string name="crop_content_description">Drag the four corners to crop the equation</string>
+    <string name="error_number_required">Enter a number</string>
+    <string name="error_operation_failed">That did not work. Try again.</string>
+    <string name="error_max_functions">At most %1$d functions fit in a project</string>
+    <string name="error_table_rows">At most %1$d rows. Increase the step.</string>
+    <string name="error_table_range">“From” must not exceed “To”, and the step must be above zero</string>
+    <string name="error_table_values">Enter X values as numbers separated by commas</string>
+    <string name="error_animation">The minimum must be below the maximum. The step and speed must be above zero, and the step must fit the range.</string>
+    <string name="error_surface_range">Each minimum must be below its maximum, within ±1000000</string>
+    <string name="error_project_format">This is not an OmniMath project, or the file is damaged</string>
+    <string name="error_project_name">Use 1 to %1$d characters without slashes</string>
+    <string name="error_project_name_reserved">The name must not begin with _</string>
+    <string name="scanner_error_image">Could not open this image</string>
+    <string name="scanner_error_recognition">Could not recognize the text</string>
+    <string name="scanner_error_empty">No equation found</string>
+    <string name="engine_error_position">%1$s (character %2$d)</string>
+    <string name="engine_error_empty">Enter an expression</string>
+    <string name="engine_error_number">This number is too large</string>
+    <string name="engine_error_character">“%1$s” cannot be used here</string>
+    <string name="engine_error_token">An operator is missing or something is left over</string>
+    <string name="engine_error_nesting">Too many nested parentheses</string>
+    <string name="engine_error_complex">This expression is too complex</string>
+    <string name="engine_error_parenthesis">A closing parenthesis is missing</string>
+    <string name="engine_error_bar">A closing | is missing</string>
+    <string name="engine_error_operand">A number, variable or function is missing</string>
+    <string name="engine_error_name">“%1$s” is not a known function or variable</string>
+    <string name="engine_error_arguments">Check the arguments of %1$s in parentheses</string>
+    <string name="engine_error_inverse">There is no short form for the inverse of %1$s</string>
+    <string name="engine_error_domain">A restriction belongs at the end, for example y=x^2 {-2&lt;x&lt;3}</string>
+    <string name="engine_error_comparisons">Use one or two comparisons in braces, for example {-2&lt;x&lt;3}</string>
+    <string name="engine_error_side">Something is missing on one side of the sign</string>
+    <string name="engine_error_y">Use y in an equation such as y=x^2</string>
+    <string name="engine_error_equals">Only one equals sign is allowed</string>
+    <string name="engine_error_long">This expression is too long</string>
+    <string name="engine_error_contour">The graph is too detailed at this scale. Zoom in.</string>
+
+    <string name="engine_error_circular">“%1$s” is defined through itself</string>
+    <string name="engine_error_duplicate">“%1$s” is defined in more than one row</string>
+    <string name="engine_error_broken">The definition of “%1$s” has an error</string>
+    <string name="engine_error_not_defined">No row defines the function “%1$s”. Add one such as f(x)=x^2.</string>
+    <string name="engine_error_unbound">“%1$s” is not the variable of this function</string>
+    <string name="engine_error_piecewise">Write the cases as {x&lt;0: -x, x>=0: x^2}</string>
+    <string name="engine_error_sum">Write it as %1$s(n,1,10,n^2): letter, first, last, term</string>
+    <string name="engine_error_terms">The sum or product has too many terms</string>
+    <string name="calculator_history">Calculation history</string>
+    <string name="calculator_history_hint">Tap an expression to change it, or a result to insert it.</string>
+    <string name="calculator_history_empty">Your calculations will appear here.</string>
+    <string name="calculator_history_clear">Clear history</string>
+    <string name="close">Close</string>
+    <string name="key_answer" translatable="false">Ans</string>
+    <string name="key_comma" translatable="false">,</string>
+    <string name="key_factorial" translatable="false">!</string>
+    <string name="key_combinations" translatable="false">nCr</string>
+    <string name="key_sum" translatable="false">Σ</string>
+    <string name="key_answer_description">Last result</string>
+    <string name="key_comma_description">Comma</string>
+    <string name="key_factorial_description">Factorial</string>
+    <string name="key_combinations_description">Combinations</string>
+    <string name="key_sum_description">Sum</string>
+
+    <string name="error_data_line">Line %1$d: write two numbers, x and y</string>
+    <string name="error_data_points">At most %1$d points</string>
+
+    <string name="data_title">Data and curve fitting</string>
+    <string name="data_points">Points: x and y on each line</string>
+    <string name="data_hint">For example: 1 2.5. Leave the field empty to remove the points.</string>
+    <string name="data_import">Import CSV</string>
+    <string name="data_curves">Add to the graph</string>
+    <string name="data_linear">Line</string>
+    <string name="data_quadratic">Parabola</string>
+    <string name="data_exponential">Exponential curve</string>
+    <string name="data_column">Column %1$d</string>
+    <string name="data_choose_column">x: %1$s. Which column is y?</string>
+    <string name="error_data_file">The file needs at least two columns of numbers</string>
+    <string name="error_file_large">The file is too large</string>
+    <string name="derivative_graph">Graph of the derivative</string>
+    <string name="derivative_added">%1$s added</string>
+    <string name="angle_ticks">x axis in multiples of π</string>
+    <plurals name="data_count">
+        <item quantity="one">%d point</item>
+        <item quantity="other">%d points</item>
+    </plurals>
+
+    <string name="matrices">Matrices</string>
+    <string name="action_back">Back</string>
+    <string name="matrix_clear">Clear</string>
+    <string name="matrix_cleared">Cells cleared</string>
+    <string name="matrix_mode_square">Matrix</string>
+    <string name="matrix_mode_system">System of equations</string>
+    <string name="matrix_size">Size</string>
+    <string name="matrix_equations">Equations</string>
+    <string name="matrix_unknowns">Unknowns</string>
+    <string name="matrix_less">%1$s: fewer</string>
+    <string name="matrix_more">%1$s: more</string>
+    <string name="matrix_next_cell">Next cell</string>
+    <string name="matrix_cell">Row %1$d, column %2$d</string>
+    <string name="matrix_cell_error">Row %1$d, column %2$d: %3$s</string>
+    <string name="matrix_square_hint">Fill in the matrix to see its determinant and inverse. An empty cell is a zero, and expressions such as 1/2 work too.</string>
+    <string name="matrix_system_hint">Fill in the coefficients to see the solution. An empty cell is a zero, and expressions such as 1/2 work too.</string>
+    <string name="matrix_no_inverse">There is no inverse, because the determinant is zero.</string>
+    <string name="matrix_no_solution">The system has no solution.</string>
+    <string name="matrix_many_solutions">There are infinitely many solutions:</string>
+    <string name="matrix_free_unknown">%1$s can be any number</string>
+
+    <string name="share">Share</string>
+    <string name="project_share">Share project</string>
+    <string name="projects_open">Saved projects</string>
+    <string name="table_menu">Table</string>
+    <string name="function_added">Added to the graph</string>
+    <string name="help">What you can type</string>
+    <string name="help_graphs">Graphs: tap an example to plot it</string>
+    <string name="help_function">A function. “y=” is optional.</string>
+    <string name="help_function_of_y">A function of y</string>
+    <string name="help_curve">Any equation with x and y</string>
+    <string name="help_inequality">An inequality shades a region</string>
+    <string name="help_parametric">A curve given by x and y as functions of t</string>
+    <string name="help_polar">A polar curve</string>
+    <string name="help_surface">A surface for the 3D mode</string>
+    <string name="help_sliders">Other letters get a slider</string>
+    <string name="help_names">Rows that use each other</string>
+    <string name="help_named_function">Give a function a name and use it in other rows</string>
+    <string name="help_derivative">A prime means the derivative</string>
+    <string name="help_constant">A constant instead of a slider</string>
+    <string name="help_parts">Parts of a graph</string>
+    <string name="help_restriction">A restriction goes at the end in braces</string>
+    <string name="help_piecewise">A piecewise function</string>
+    <string name="help_otherwise">The last case without a condition covers the rest</string>
+    <string name="help_calculator">Calculator: tap an example to calculate it</string>
+    <string name="help_exact">Results with roots, fractions and π are exact</string>
+    <string name="help_answer">ans is the last result</string>
+    <string name="help_sum">A sum: letter, first value, last value, term</string>
+    <string name="help_product">A product</string>
+    <string name="help_combinations">Combinations: 2 out of 5</string>
+    <string name="help_permutations">Arrangements: 2 out of 5 in order</string>
+    <string name="help_roots">The cube root of 27</string>
+    <string name="help_logarithms">The logarithm of 8 to base 2</string>
+    <string name="help_functions">Also: sin cos tan cot, asin acos atan, sinh cosh tanh, sqrt cbrt, exp ln log, abs floor ceil round sign, min max mod, and ! for factorials</string>
+    <string name="help_more">In the menu</string>
+    <string name="help_data">Data and curve fitting: enter points or import a CSV file and find a line, a parabola or an exponential curve through them.</string>
+    <string name="help_matrices">Matrices: determinants, inverse matrices and systems of linear equations.</string>
+    <string name="help_gestures">On the graph: drag to move, pinch to zoom, and press a curve for a moment to move or stretch it.</string>
+
+    <string name="error_project_large">The project is too large</string>
 </resources>

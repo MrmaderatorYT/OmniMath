@@ -85,6 +85,7 @@ public final class GraphView extends View {
     private final float graphStrokeWidth;
     private final float gridTargetPixels;
     private final int surfaceColor;
+    private final int dataColor;
 
     private final Runnable samplingDispatch = () -> {
         sampleDispatchPosted = false;
@@ -92,6 +93,12 @@ public final class GraphView extends View {
     };
 
     private Viewport viewport = new Viewport(-10.0, 10.0, -10.0, 10.0);
+    /** One unit is as long on the y axis as on the x axis. */
+    private boolean equalAxes = true;
+    /** The x axis is divided into parts of π, or of 360° when angles are in degrees. */
+    private boolean angleTicks;
+    /** Interleaved x and y of the points the user has entered. */
+    private double[] dataPoints = new double[0];
     private List<PlotDef> plots = Collections.emptyList();
     private List<CompiledPlot> compiledPlots = Collections.emptyList();
     private RenderBatch renderBatch = RenderBatch.empty();
@@ -108,10 +115,12 @@ public final class GraphView extends View {
     private volatile boolean analysisEnabled = true;
     private boolean sampleDispatchPosted;
     @Nullable private WorkerQueue workerQueue;
-    @Nullable private String compileError;
-    @Nullable private String lastReportedError;
+    /** One entry per plot, null where the plot is fine. */
+    private String[] compileErrors = new String[0];
+    private String[] lastReportedErrors = new String[0];
     @Nullable private OnGraphErrorListener errorListener;
     @Nullable private OnAnalysisPointListener analysisPointListener;
+    @Nullable private Runnable calculationListener;
     @Nullable private OnDirectManipulationListener directManipulationListener;
     private boolean directManipulationActive;
     private int directManipulationPlotIndex = -1;
@@ -177,11 +186,7 @@ public final class GraphView extends View {
         @ColorInt int onSurfaceVariant = MaterialColors.getColor(
                 this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF44474E);
         @ColorInt int primary = MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorPrimary, 0xFF415F91);
-        @ColorInt int secondary = MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorSecondary, 0xFF565F71);
-        @ColorInt int tertiary = MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorTertiary, 0xFF705575);
+                this, androidx.appcompat.R.attr.colorPrimary, 0xFF415F91);
 
         surfaceColor = surface;
         setBackgroundColor(surfaceColor);
@@ -209,16 +214,15 @@ public final class GraphView extends View {
         markerPaint.setStyle(Paint.Style.FILL);
         markerPaint.setColor(onSurfaceVariant);
 
-        graphPalette = new int[] {
-                primary,
-                tertiary,
-                secondary,
-                rotateHue(primary, 52.0f),
-                rotateHue(tertiary, 74.0f),
-                rotateHue(primary, 152.0f),
-                rotateHue(secondary, 218.0f),
-                rotateHue(tertiary, 286.0f)
-        };
+        // The other colors of a theme are often too close to the primary one, or nearly gray, to
+        // tell a function from its derivative.
+        float[] hues = {150.0f, 60.0f, 210.0f, 330.0f, 105.0f, 255.0f, 30.0f};
+        graphPalette = new int[hues.length + 1];
+        graphPalette[0] = primary;
+        for (int i = 0; i < hues.length; ++i) {
+            graphPalette[i + 1] = rotateHue(primary, hues[i]);
+        }
+        dataColor = rotateHue(primary, 285.0f);
 
         normalNumberFormat.setGroupingUsed(false);
         scientificNumberFormat.setGroupingUsed(false);
@@ -229,13 +233,17 @@ public final class GraphView extends View {
         setClickable(false);
     }
 
-    /** Receives parser or sampler errors. A {@code null} value clears the current error. */
+    /**
+     * Receives parser and sampler errors in the user's language: one entry for each plot of
+     * the last {@link #setPlots} call, in the same order, and null for plots without an error.
+     */
     public interface OnGraphErrorListener {
-        void onGraphError(@Nullable String message);
+        void onGraphErrors(@NonNull String[] errors);
     }
 
     public interface OnAnalysisPointListener {
-        void onAnalysisPoint(@NonNull String label, double x, double y);
+        /** {@code kinds} combines the flags of {@link GraphAnalysis}. */
+        void onAnalysisPoint(int kinds, double x, double y);
     }
 
     public interface OnDirectManipulationListener {
@@ -247,6 +255,11 @@ public final class GraphView extends View {
 
     public void setOnAnalysisPointListener(@Nullable OnAnalysisPointListener listener) {
         analysisPointListener = listener;
+    }
+
+    /** {@code listener} runs whenever the graphs have been calculated anew. */
+    void setOnCalculatedListener(@Nullable Runnable listener) {
+        calculationListener = listener;
     }
 
     public void setOnDirectManipulationListener(
@@ -319,6 +332,7 @@ public final class GraphView extends View {
         canvas.translate(-getWidth() * 0.5f, -getHeight() * 0.5f);
         canvas.clipRect(0, 0, getWidth(), getHeight());
         drawGridAndAxes(canvas);
+        drawDataPoints(canvas);
         drawCachedGraphs(canvas);
         drawStudyOverlay(canvas);
         canvas.restore();
@@ -341,11 +355,11 @@ public final class GraphView extends View {
         }
         errorListener = listener;
         if (listener != null) {
-            listener.onGraphError(lastReportedError);
+            listener.onGraphErrors(lastReportedErrors.clone());
         }
     }
 
-    /** Replaces all plotted expressions. Null expressions or definitions are ignored. */
+    /** Replaces all plotted expressions. */
     public void setPlots(@NonNull List<PlotDef> requestedPlots) {
         Objects.requireNonNull(requestedPlots, "requestedPlots");
         if (!isMainThread()) {
@@ -354,19 +368,18 @@ public final class GraphView extends View {
             return;
         }
 
-        List<PlotDef> normalized = normalizePlots(requestedPlots);
+        List<PlotDef> normalized = Collections.unmodifiableList(new ArrayList<>(requestedPlots));
         if (normalized.size() > MAX_PLOTS) {
-            reportError("A maximum of " + MAX_PLOTS + " simultaneous graphs is supported");
-            return;
+            throw new IllegalArgumentException(
+                    "A maximum of " + MAX_PLOTS + " simultaneous graphs is supported");
         }
         if (normalized.equals(plots)) {
             if (compiledExpressionRevision == expressionRevision) {
                 scheduleSampling(true);
             }
-            if (Objects.equals(lastReportedError, compileError)) {
-                if (errorListener != null) errorListener.onGraphError(compileError);
-            } else {
-                reportError(compileError);
+            // The rows behind the plots may have changed even though the plots have not.
+            if (compiledExpressionRevision == expressionRevision && errorListener != null) {
+                errorListener.onGraphErrors(lastReportedErrors.clone());
             }
             return;
         }
@@ -378,7 +391,7 @@ public final class GraphView extends View {
         ++expressionRevision;
         ++samplingSerial;
         compiledExpressionRevision = -1L;
-        compileError = null;
+        compileErrors = new String[normalized.size()];
         WorkerQueue queue = workerQueue;
         if (queue != null) {
             queue.pendingSample.set(null);
@@ -391,7 +404,7 @@ public final class GraphView extends View {
             closePlots(compiledPlots);
             compiledPlots = Collections.emptyList();
             renderBatch = RenderBatch.empty();
-            reportError(null);
+            reportErrors(new String[0]);
             invalidate();
             return;
         }
@@ -400,20 +413,24 @@ public final class GraphView extends View {
         }
     }
 
-    public void clearPlots() {
-        setPlots(Collections.emptyList());
-    }
-
-    @NonNull
-    public List<PlotDef> getPlots() {
-        return new ArrayList<>(plots);
-    }
-
     public void setUseDegrees(boolean useDegrees) {
         if (this.useDegrees != useDegrees) {
             this.useDegrees = useDegrees;
+            invalidate();
             scheduleSampling(true);
         }
+    }
+
+    /** Points to mark on the graph: x and y in turn. */
+    public void setDataPoints(@NonNull double[] points) {
+        dataPoints = points.clone();
+        invalidate();
+    }
+
+    /** Divides the x axis into parts of a full angle instead of decimal numbers. */
+    public void setAngleTicks(boolean enabled) {
+        angleTicks = enabled;
+        invalidate();
     }
 
     /** Restores a centered viewport with equal graph-unit scale on both screen axes. */
@@ -425,7 +442,24 @@ public final class GraphView extends View {
         double ySpan = getWidth() > 0
                 ? DEFAULT_X_SPAN * Math.max(1, getHeight()) / (double) getWidth()
                 : DEFAULT_X_SPAN;
+        equalAxes = true;
         updateViewport(0.0, 0.0, DEFAULT_X_SPAN, ySpan, true);
+    }
+
+    /** Shows a range of values on each axis with some space around it. */
+    public void fitTo(double xMin, double xMax, double yMin, double yMax) {
+        equalAxes = false;
+        updateViewport(xMin + (xMax - xMin) * 0.5, yMin + (yMax - yMin) * 0.5,
+                paddedSpan(xMin, xMax), paddedSpan(yMin, yMax), true);
+    }
+
+    private static double paddedSpan(double from, double to) {
+        double span = to - from;
+        return span > 0.0 ? span * 1.2 : Math.max(2.0, Math.abs(from) * 0.2);
+    }
+
+    public boolean hasEqualAxes() {
+        return equalAxes;
     }
 
     /** Returns {@code xmin, xmax, ymin, ymax} for state persistence or viewport tooling. */
@@ -434,10 +468,11 @@ public final class GraphView extends View {
         return new double[] {viewport.xMin, viewport.xMax, viewport.yMin, viewport.yMax};
     }
 
-    /** Restores a finite viewport; limits and equal-axis behavior remain enforced. */
-    public void setViewportBounds(double xMin, double xMax, double yMin, double yMax) {
+    /** Restores a finite viewport. With equal axes the y range follows from the x range. */
+    public void setViewportBounds(
+            double xMin, double xMax, double yMin, double yMax, boolean equalAxes) {
         if (!isMainThread()) {
-            post(() -> setViewportBounds(xMin, xMax, yMin, yMax));
+            post(() -> setViewportBounds(xMin, xMax, yMin, yMax, equalAxes));
             return;
         }
         if (!Double.isFinite(xMin) || !Double.isFinite(xMax)
@@ -445,8 +480,9 @@ public final class GraphView extends View {
                 || xMin >= xMax || yMin >= yMax) {
             throw new IllegalArgumentException("Viewport bounds must be finite and increasing");
         }
+        this.equalAxes = equalAxes;
         double xSpan = xMax - xMin;
-        double ySpan = getWidth() > 0
+        double ySpan = equalAxes && getWidth() > 0
                 ? xSpan * Math.max(1, getHeight()) / (double) getWidth()
                 : yMax - yMin;
         updateViewport(
@@ -500,7 +536,7 @@ public final class GraphView extends View {
         }
         double centerX = viewport.centerX();
         double centerY = viewport.centerY();
-        double ySpan = viewport.xSpan() * height / (double) width;
+        double ySpan = equalAxes ? viewport.xSpan() * height / (double) width : viewport.ySpan();
         updateViewport(centerX, centerY, viewport.xSpan(), ySpan, true);
         // A zero-size pre-layout compilation produces no Path. Sampling is still required when a
         // square first layout leaves the numerical viewport unchanged.
@@ -516,9 +552,23 @@ public final class GraphView extends View {
         canvas.save();
         canvas.clipRect(0, 0, getWidth(), getHeight());
         drawGridAndAxes(canvas);
+        drawDataPoints(canvas);
         drawCachedGraphs(canvas);
         drawStudyOverlay(canvas);
         canvas.restore();
+    }
+
+    /** Below the graphs: many points would hide the curve that fits them. */
+    private void drawDataPoints(Canvas canvas) {
+        float radius = 4.5f * density;
+        fillPaint.setColor(dataColor);
+        for (int i = 0; i + 1 < dataPoints.length; i += 2) {
+            float x = mapX(dataPoints[i]);
+            float y = mapY(dataPoints[i + 1]);
+            if (x > -radius && x < getWidth() + radius && y > -radius && y < getHeight() + radius) {
+                canvas.drawCircle(x, y, radius, fillPaint);
+            }
+        }
     }
 
     private void drawStudyOverlay(Canvas canvas) {
@@ -570,7 +620,7 @@ public final class GraphView extends View {
         boolean degrees = useDegrees;
         queue.executor.execute(() -> {
             if (serial != traceSerial) return;
-            try (MathEngine.CompiledExpression expression = MathEngine.compile(definition.expression)) {
+            try (MathEngine.CompiledExpression expression = definition.expression.compile()) {
                 double y = expression.evaluate(x, 0, 0, definition.parameters, degrees, 0);
                 double slope = expression.derivative(x, definition.parameters, degrees);
                 mainHandler.post(() -> {
@@ -586,7 +636,9 @@ public final class GraphView extends View {
     private void drawGridAndAxes(Canvas canvas) {
         final int width = getWidth();
         final int height = getHeight();
-        final double xStep = niceGridStep(viewport.xSpan() * gridTargetPixels / width);
+        final double xDistance = viewport.xSpan() * gridTargetPixels / width;
+        final AngleTicks angles = angleTicks ? AngleTicks.choose(xDistance, useDegrees) : null;
+        final double xStep = angles == null ? niceGridStep(xDistance) : angles.step;
         final double yStep = niceGridStep(viewport.ySpan() * gridTargetPixels / height);
         final float labelPadding = 4.0f * density;
         final Paint.FontMetrics fontMetrics = labelPaint.getFontMetrics();
@@ -609,9 +661,14 @@ public final class GraphView extends View {
             if (Math.abs(xValue) > xStep * 1.0e-8) {
                 if (showGrid) canvas.drawLine(x, 0.0f, x, height, gridPaint);
                 if (showLabels) {
-                    String label = formatGridValue(xValue, xStep);
-                    labelPaint.setTextAlign(Paint.Align.CENTER);
-                    canvas.drawText(label, x, xLabelBaseline, labelPaint);
+                    String label = angles == null ? formatGridValue(xValue, xStep)
+                            : angles.label(Math.round(xValue / xStep));
+                    // Cut off by the edge, -10 would read as 0.
+                    float half = labelPaint.measureText(label) / 2.0f;
+                    if (x >= half && x <= width - half) {
+                        labelPaint.setTextAlign(Paint.Align.CENTER);
+                        canvas.drawText(label, x, xLabelBaseline, labelPaint);
+                    }
                 }
             }
             double next = xValue + xStep;
@@ -727,7 +784,7 @@ public final class GraphView extends View {
         graphPaint.setStrokeWidth(graphStrokeWidth);
 
         if (analysisEnabled && showAnalysisPoints && directManipulationPlotIndex < 0)
-            for (AnalysisPoint point : renderBatch.analysisPoints) {
+            for (GraphAnalysis.Point point : renderBatch.analysisPoints) {
             float x = mapX(point.x);
             float y = mapY(point.y);
             if (x >= 0 && x <= getWidth() && y >= 0 && y <= getHeight()) {
@@ -857,10 +914,10 @@ public final class GraphView extends View {
         @Override
         public boolean onSingleTapUp(@NonNull MotionEvent event) {
             if (!analysisEnabled) return true;
-            AnalysisPoint nearest = null;
+            GraphAnalysis.Point nearest = null;
             float nearestDistanceSquared = Float.MAX_VALUE;
             float hitRadius = 24f * density;
-            for (AnalysisPoint point : renderBatch.analysisPoints) {
+            for (GraphAnalysis.Point point : renderBatch.analysisPoints) {
                 float dx = mapX(point.x) - event.getX();
                 float dy = mapY(point.y) - event.getY();
                 float distanceSquared = dx * dx + dy * dy;
@@ -871,7 +928,7 @@ public final class GraphView extends View {
                 }
             }
             if (nearest != null && analysisPointListener != null) {
-                analysisPointListener.onAnalysisPoint(nearest.label, nearest.x, nearest.y);
+                analysisPointListener.onAnalysisPoint(nearest.kinds, nearest.x, nearest.y);
                 performClick();
             }
             return true;
@@ -1036,7 +1093,7 @@ public final class GraphView extends View {
 
             double xSpan = constrainedSpan(requestedXSpan, focusGraphX);
             double ySpan = constrainedSpan(requestedYSpan, focusGraphY);
-            // Maintain one graph-unit scale in both directions when one axis reaches a limit.
+            // Keep the proportions of the axes when one of them reaches a limit.
             double xRatio = xSpan / viewport.xSpan();
             double yRatio = ySpan / viewport.ySpan();
             double appliedScale = scaleFactor >= 1.0
@@ -1135,7 +1192,8 @@ public final class GraphView extends View {
                 getHeight(),
                 samplingResolution(getWidth()),
                 useDegrees,
-                analysisEnabled);
+                analysisEnabled,
+                plots.size());
         queue.pendingSample.set(request);
         scheduleSamplingDrain(queue);
     }
@@ -1176,8 +1234,9 @@ public final class GraphView extends View {
             return;
         }
         renderBatch = outcome.batch;
-        reportError(compileError != null ? compileError : outcome.error);
+        reportErrors(outcome.errors);
         invalidate();
+        if (calculationListener != null) calculationListener.run();
     }
 
     private void submitCompilation(long revision, List<PlotDef> sourcePlots) {
@@ -1199,7 +1258,7 @@ public final class GraphView extends View {
             queue.executor.execute(() -> {
                 if (!isCompilationCurrent(revision)) return;
                 List<CompiledPlot> newlyCompiled = new ArrayList<>(plotSnapshot.size());
-                String firstError = null;
+                String[] errors = new String[plotSnapshot.size()];
                 for (int index = 0; index < plotSnapshot.size(); ++index) {
                     if (Thread.currentThread().isInterrupted()
                             || !isCompilationCurrent(revision)) {
@@ -1209,14 +1268,12 @@ public final class GraphView extends View {
                     PlotDef plotDef = plotSnapshot.get(index);
                     try {
                         newlyCompiled.add(new CompiledPlot(
-                                plotDef.expression,
+                                plotDef.expression.source,
                                 plotDef.color,
                                 plotDef.parameters,
-                                MathEngine.compile(plotDef.expression), index));
+                                plotDef.expression.compile(), index));
                     } catch (RuntimeException exception) {
-                        if (firstError == null) {
-                            firstError = describeError(plotDef.expression, exception);
-                        }
+                        errors[index] = ErrorText.describe(getContext(), exception);
                     }
                 }
 
@@ -1232,10 +1289,11 @@ public final class GraphView extends View {
                             height,
                             resolution,
                             useDegrees,
-                            compilationAnalysisEnabled);
+                            compilationAnalysisEnabled,
+                            plotSnapshot.size());
                     outcome = samplePlots(request, queue);
                 } else {
-                    outcome = new SampleOutcome(RenderBatch.empty(), null);
+                    outcome = new SampleOutcome(RenderBatch.empty(), new String[0]);
                 }
                 if (!isCompilationCurrent(revision)) {
                     closePlots(newlyCompiled);
@@ -1244,8 +1302,8 @@ public final class GraphView extends View {
                 CompileOutcome compileOutcome = new CompileOutcome(
                         newlyCompiled,
                         outcome.batch,
-                        firstError,
-                        outcome.error,
+                        errors,
+                        outcome.errors,
                         sampledViewportRevision,
                         compilationAnalysisEnabled);
                 mainHandler.post(() -> applyCompileOutcome(revision, compileOutcome));
@@ -1263,14 +1321,14 @@ public final class GraphView extends View {
         closePlots(compiledPlots);
         compiledPlots = Collections.unmodifiableList(new ArrayList<>(outcome.plots));
         compiledExpressionRevision = revision;
-        compileError = outcome.compileError;
+        compileErrors = outcome.compileErrors;
         renderBatch = outcome.batch;
         if (!directManipulationActive) {
             directManipulationPlotIndex = -1;
             directManipulationXScale = 1.0;
             directManipulationYOffset = 0.0;
         }
-        reportError(compileError != null ? compileError : outcome.sampleError);
+        reportErrors(outcome.sampleErrors);
         invalidate();
 
         if (outcome.sampledViewportRevision != viewportRevision
@@ -1284,11 +1342,12 @@ public final class GraphView extends View {
     @NonNull
     private SampleOutcome samplePlots(SampleRequest request, WorkerQueue queue) {
         List<RenderedPlot> rendered = new ArrayList<>(request.plots.size());
-        String firstError = null;
+        List<GraphAnalysis.Curve> curves = new ArrayList<>(request.plots.size());
+        String[] errors = new String[request.plotCount];
         queue.activeSample.set(request);
         try {
             if (!isSamplingRequestCurrent(request)) {
-                return new SampleOutcome(RenderBatch.empty(), null);
+                return new SampleOutcome(RenderBatch.empty(), errors);
             }
             for (int plotIndex = 0; plotIndex < request.plots.size(); ++plotIndex) {
                 if (!isSamplingRequestCurrent(request)) break;
@@ -1300,40 +1359,49 @@ public final class GraphView extends View {
                             request.sampleViewport.yMin,
                             request.sampleViewport.yMax,
                             request.resolution,
+                            request.height / (double) request.width,
                             request.cancellationEpochs[plotIndex],
                             plot.parameters,
                             request.useDegrees);
                     if (points.length > MAX_PATH_FLOATS) {
-                        throw new IllegalStateException(
-                                "Generated graph exceeds the safe path complexity budget");
+                        throw new UserException(R.string.engine_error_contour);
                     }
                     int kind = plot.expression.getKind();
                     PathPair paths = buildPaths(points, request, kind);
                     rendered.add(new RenderedPlot(
                             paths.stroke, paths.fill, plot.color, kind, points,
                             plot.sourceIndex, plot.source));
+                    if (kind == MathEngine.KIND_EXPLICIT) {
+                        curves.add(new GraphAnalysis.Curve(points, x -> plot.expression.evaluate(
+                                x, 0.0, 0.0, plot.parameters, request.useDegrees, 0)));
+                    }
                 } catch (RuntimeException exception) {
                     if (isCancellation(exception)) {
                         break;
                     }
-                    if (firstError == null) {
-                        firstError = describeError(plot.source, exception);
-                    }
+                    errors[plot.sourceIndex] = ErrorText.describe(getContext(), exception);
                 }
             }
         } finally {
             queue.activeSample.compareAndSet(request, null);
         }
-        List<AnalysisPoint> analysisPoints = request.analysisEnabled
-                ? analyzePlots(rendered, request.sampleViewport)
-                : Collections.emptyList();
+        List<GraphAnalysis.Point> analysisPoints = Collections.emptyList();
+        if (request.analysisEnabled && isSamplingRequestCurrent(request)) {
+            try {
+                analysisPoints = GraphAnalysis.analyze(curves,
+                        request.sampleViewport.xMin, request.sampleViewport.xMax,
+                        request.sampleViewport.yMin, request.sampleViewport.yMax);
+            } catch (IllegalStateException closed) {
+                // Newer plots have replaced these and closed them; this result is not shown.
+            }
+        }
         RenderBatch batch = new RenderBatch(
                 Collections.unmodifiableList(rendered),
                 Collections.unmodifiableList(analysisPoints),
                 request.sampleViewport,
                 request.width,
                 request.height);
-        return new SampleOutcome(batch, firstError);
+        return new SampleOutcome(batch, errors);
     }
 
     private boolean isCompilationCurrent(long revision) {
@@ -1348,8 +1416,8 @@ public final class GraphView extends View {
     }
 
     private static boolean isCancellation(RuntimeException exception) {
-        String message = exception.getMessage();
-        return message != null && message.toLowerCase(Locale.US).contains("cancelled");
+        return exception instanceof ExpressionException
+                && ((ExpressionException) exception).getCode() == ExpressionException.CANCELLED;
     }
 
     private static void cancelActiveSampling(WorkerQueue queue) {
@@ -1439,116 +1507,6 @@ public final class GraphView extends View {
         }
     }
 
-    @NonNull
-    private static List<AnalysisPoint> analyzePlots(
-            @NonNull List<RenderedPlot> rendered, @NonNull Viewport viewport) {
-        List<AnalysisPoint> result = new ArrayList<>();
-        for (RenderedPlot plot : rendered) {
-            if (plot.kind != MathEngine.KIND_EXPLICIT) continue;
-            float[] points = plot.points;
-            for (int index = 2; index + 3 < points.length && result.size() < 48; index += 2) {
-                float x0 = points[index - 2];
-                float y0 = points[index - 1];
-                float x1 = points[index];
-                float y1 = points[index + 1];
-                float x2 = points[index + 2];
-                float y2 = points[index + 3];
-                if (!Float.isFinite(x0) || !Float.isFinite(y0)
-                        || !Float.isFinite(x1) || !Float.isFinite(y1)
-                        || !Float.isFinite(x2) || !Float.isFinite(y2)) continue;
-                boolean maximum = y1 > y0 && y1 > y2;
-                boolean minimum = y1 < y0 && y1 < y2;
-                if (!maximum && !minimum) continue;
-                double denominator = y0 - 2.0 * y1 + y2;
-                double offset = denominator == 0.0 ? 0.0
-                        : 0.5 * (y0 - y2) / denominator;
-                offset = Math.max(-1.0, Math.min(1.0, offset));
-                double x = x1 + offset * (x2 - x0) * 0.5;
-                double y = y1 - 0.25 * (y0 - y2) * offset;
-                addAnalysisPoint(result, new AnalysisPoint(
-                        x, y, maximum ? "Local maximum" : "Local minimum"), viewport);
-            }
-        }
-
-        for (int first = 0; first < rendered.size() && result.size() < 64; ++first) {
-            RenderedPlot a = rendered.get(first);
-            if (a.kind != MathEngine.KIND_EXPLICIT) continue;
-            for (int second = first + 1; second < rendered.size() && result.size() < 64; ++second) {
-                RenderedPlot b = rendered.get(second);
-                if (b.kind != MathEngine.KIND_EXPLICIT) continue;
-                findIntersections(a.points, b.points, result, viewport);
-            }
-        }
-        return result;
-    }
-
-    private static void findIntersections(
-            float[] first, float[] second, List<AnalysisPoint> output, Viewport viewport) {
-        int a = 0;
-        int b = 0;
-        double previousX = Double.NaN;
-        double previousFirstY = Double.NaN;
-        double previousSecondY = Double.NaN;
-        while (a + 1 < first.length && b + 1 < second.length && output.size() < 64) {
-            if (!Float.isFinite(first[a]) || !Float.isFinite(first[a + 1])) {
-                a += 2;
-                previousX = Double.NaN;
-                continue;
-            }
-            if (!Float.isFinite(second[b]) || !Float.isFinite(second[b + 1])) {
-                b += 2;
-                previousX = Double.NaN;
-                continue;
-            }
-            float ax = first[a];
-            float bx = second[b];
-            float tolerance = Math.max(1.0e-6f, Math.ulp(Math.max(Math.abs(ax), Math.abs(bx))) * 4f);
-            if (ax < bx - tolerance) {
-                a += 2;
-                continue;
-            }
-            if (bx < ax - tolerance) {
-                b += 2;
-                continue;
-            }
-            double x = (ax + bx) * 0.5;
-            double firstY = first[a + 1];
-            double secondY = second[b + 1];
-            double difference = firstY - secondY;
-            if (Double.isFinite(previousX)) {
-                double previousDifference = previousFirstY - previousSecondY;
-                if (difference == 0.0 || Math.signum(difference) != Math.signum(previousDifference)) {
-                    double ratio = previousDifference == difference ? 0.5
-                            : previousDifference / (previousDifference - difference);
-                    ratio = Math.max(0.0, Math.min(1.0, ratio));
-                    double hitX = previousX + (x - previousX) * ratio;
-                    double hitY = previousFirstY + (firstY - previousFirstY) * ratio;
-                    addAnalysisPoint(output,
-                            new AnalysisPoint(hitX, hitY, "Intersection"), viewport);
-                }
-            }
-            previousX = x;
-            previousFirstY = firstY;
-            previousSecondY = secondY;
-            a += 2;
-            b += 2;
-        }
-    }
-
-    private static void addAnalysisPoint(
-            List<AnalysisPoint> points, AnalysisPoint candidate, Viewport viewport) {
-        if (!Double.isFinite(candidate.x) || !Double.isFinite(candidate.y)
-                || candidate.x < viewport.xMin || candidate.x > viewport.xMax
-                || candidate.y < viewport.yMin || candidate.y > viewport.yMax) return;
-        double minX = viewport.xSpan() * 0.012;
-        double minY = viewport.ySpan() * 0.012;
-        for (AnalysisPoint existing : points) {
-            if (Math.abs(existing.x - candidate.x) < minX
-                    && Math.abs(existing.y - candidate.y) < minY) return;
-        }
-        points.add(candidate);
-    }
-
     @Nullable
     private WorkerQueue ensureWorkerQueue() {
         if (!attached) {
@@ -1565,33 +1523,21 @@ public final class GraphView extends View {
         return workerQueue;
     }
 
-    private void reportError(@Nullable String message) {
-        if (Objects.equals(lastReportedError, message)) {
-            return;
+    /** Combines errors found while sampling with those from compiling the current plots. */
+    private void reportErrors(String[] sampleErrors) {
+        String[] errors = compileErrors.clone();
+        for (int i = 0; i < errors.length && i < sampleErrors.length; ++i) {
+            if (errors[i] == null) errors[i] = sampleErrors[i];
         }
-        lastReportedError = message;
-        if (errorListener != null) {
-            errorListener.onGraphError(message);
-        }
+        if (Arrays.equals(lastReportedErrors, errors)) return;
+        lastReportedErrors = errors;
+        if (errorListener != null) errorListener.onGraphErrors(errors.clone());
     }
 
     private static void closePlots(List<CompiledPlot> plots) {
         for (CompiledPlot plot : plots) {
             plot.expression.close();
         }
-    }
-
-    @NonNull
-    private static List<PlotDef> normalizePlots(List<PlotDef> source) {
-        List<PlotDef> normalized = new ArrayList<>(source.size());
-        for (PlotDef candidate : source) {
-            if (candidate == null || candidate.expression == null) continue;
-            String expression = candidate.expression.trim();
-            if (!expression.isEmpty()) {
-                normalized.add(new PlotDef(expression, candidate.color, candidate.parameters));
-            }
-        }
-        return Collections.unmodifiableList(normalized);
     }
 
     private static int samplingResolution(int width) {
@@ -1653,21 +1599,6 @@ public final class GraphView extends View {
         return Color.HSVToColor(Color.alpha(color), hsv);
     }
 
-    @NonNull
-    private static String describeError(String expression, RuntimeException exception) {
-        String compactExpression = expression.length() <= 36
-                ? expression
-                : expression.substring(0, 33) + "...";
-        String detail = exception.getMessage();
-        if (detail == null || detail.trim().isEmpty()) {
-            detail = exception.getClass().getSimpleName();
-        }
-        if (detail.length() > 180) {
-            detail = detail.substring(0, 177) + "...";
-        }
-        return compactExpression + ": " + detail;
-    }
-
     private static boolean isMainThread() {
         return Looper.myLooper() == Looper.getMainLooper();
     }
@@ -1719,26 +1650,15 @@ public final class GraphView extends View {
     }
 
     public static final class PlotDef {
-        public final String expression;
-        @ColorInt public final int color;
-        @NonNull public final double[] parameters;
+        final Expression expression;
+        @ColorInt final int color;
+        final double[] parameters;
 
-        public PlotDef(@NonNull String expression, @ColorInt int color) {
-            this(expression, color, null);
-        }
-
-        public PlotDef(
-                @NonNull String expression, @ColorInt int color,
-                @Nullable double[] parameters) {
+        PlotDef(@NonNull Expression expression, @ColorInt int color,
+                @NonNull double[] parameters) {
             this.expression = expression;
             this.color = color;
-            this.parameters = parameters == null ? defaultParameters() : parameters.clone();
-        }
-
-        private static double[] defaultParameters() {
-            double[] values = new double[26];
-            Arrays.fill(values, 1.0);
-            return values;
+            this.parameters = parameters.clone();
         }
 
         @Override
@@ -1796,28 +1716,16 @@ public final class GraphView extends View {
         }
     }
 
-    private static final class AnalysisPoint {
-        final double x;
-        final double y;
-        final String label;
-
-        AnalysisPoint(double x, double y, String label) {
-            this.x = x;
-            this.y = y;
-            this.label = label;
-        }
-    }
-
     private static final class RenderBatch {
         final List<RenderedPlot> plots;
-        final List<AnalysisPoint> analysisPoints;
+        final List<GraphAnalysis.Point> analysisPoints;
         @Nullable final Viewport sampleViewport;
         final int width;
         final int height;
 
         RenderBatch(
                 List<RenderedPlot> plots,
-                List<AnalysisPoint> analysisPoints,
+                List<GraphAnalysis.Point> analysisPoints,
                 @Nullable Viewport sampleViewport,
                 int width,
                 int height) {
@@ -1846,6 +1754,8 @@ public final class GraphView extends View {
         final int resolution;
         final boolean useDegrees;
         final boolean analysisEnabled;
+        /** Number of requested plots, including those that did not compile. */
+        final int plotCount;
 
         SampleRequest(
                 long expressionRevision,
@@ -1857,7 +1767,8 @@ public final class GraphView extends View {
                 int height,
                 int resolution,
                 boolean useDegrees,
-                boolean analysisEnabled) {
+                boolean analysisEnabled,
+                int plotCount) {
             this.expressionRevision = expressionRevision;
             this.viewportRevision = viewportRevision;
             this.samplingSerial = samplingSerial;
@@ -1867,6 +1778,7 @@ public final class GraphView extends View {
             this.resolution = resolution;
             this.useDegrees = useDegrees;
             this.analysisEnabled = analysisEnabled;
+            this.plotCount = plotCount;
             this.cancellationEpochs = new long[plots.size()];
             for (int index = 0; index < plots.size(); ++index) {
                 this.cancellationEpochs[index] =
@@ -1878,33 +1790,33 @@ public final class GraphView extends View {
 
     private static final class SampleOutcome {
         final RenderBatch batch;
-        @Nullable final String error;
+        final String[] errors;
 
-        SampleOutcome(RenderBatch batch, @Nullable String error) {
+        SampleOutcome(RenderBatch batch, String[] errors) {
             this.batch = batch;
-            this.error = error;
+            this.errors = errors;
         }
     }
 
     private static final class CompileOutcome {
         final List<CompiledPlot> plots;
         final RenderBatch batch;
-        @Nullable final String compileError;
-        @Nullable final String sampleError;
+        final String[] compileErrors;
+        final String[] sampleErrors;
         final long sampledViewportRevision;
         final boolean analysisEnabled;
 
         CompileOutcome(
                 List<CompiledPlot> plots,
                 RenderBatch batch,
-                @Nullable String compileError,
-                @Nullable String sampleError,
+                String[] compileErrors,
+                String[] sampleErrors,
                 long sampledViewportRevision,
                 boolean analysisEnabled) {
             this.plots = plots;
             this.batch = batch;
-            this.compileError = compileError;
-            this.sampleError = sampleError;
+            this.compileErrors = compileErrors;
+            this.sampleErrors = sampleErrors;
             this.sampledViewportRevision = sampledViewportRevision;
             this.analysisEnabled = analysisEnabled;
         }
